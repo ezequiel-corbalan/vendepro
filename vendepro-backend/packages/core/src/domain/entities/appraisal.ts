@@ -1,4 +1,8 @@
 import { ValidationError } from '../errors/validation-error'
+import {
+  defaultCurrencyFor, isCurrency, isOperationType,
+  type AppraisalCurrency, type AppraisalOperationType, type AppraisalRentalData,
+} from '../value-objects/appraisal-rental-data'
 
 export type AppraisalStatus = 'draft' | 'generated' | 'sent'
 
@@ -29,6 +33,18 @@ export interface AppraisalComparableProps {
   /** Solo aplica a kind='venta' — id de sold_properties si vino de autorrelleno. */
   source_sold_property_id: string | null
   sort_order: number
+  /** Moneda del `price`. Filas previas a la 066: 'USD'. */
+  currency: AppraisalCurrency
+  /** Expensas mensuales del aviso (misma moneda que `price`). */
+  expenses: number | null
+  rooms: number | null
+  bathrooms: number | null
+  parking: number | null
+  /** Línea libre del aviso: "Pileta, gimnasio, SUM y laundry". */
+  details: string | null
+  image_url: string | null
+  /** Cuándo el asesor revisó el aviso por última vez (ISO). */
+  checked_at: string | null
 }
 
 export interface AppraisalProposalBlock {
@@ -73,6 +89,14 @@ export interface AppraisalProps {
   test_price: number | null
   expected_close_price: number | null
   usd_per_m2: number | null
+  /** 'venta' (default histórico) | 'alquiler'. */
+  operation_type: AppraisalOperationType
+  /** Moneda de `suggested_price`/`test_price`. Venta histórica: 'USD'. */
+  currency: AppraisalCurrency
+  /** Datos propios del alquiler. NULL en venta. */
+  rental: AppraisalRentalData | null
+  /** "Preparada para". Es el ÚNICO dato de contacto que se publica. */
+  contact_name: string | null
   template_id: string | null
   template_snapshot_json: unknown | null
   template_synced_at: string | null
@@ -99,8 +123,12 @@ export class Appraisal {
   private constructor(private props: AppraisalProps) {}
 
   static create(
-    props: Omit<AppraisalProps, 'created_at' | 'updated_at' | 'proposal' | 'market_situation' | 'work_conditions' | 'video_links' | 'template_id' | 'template_snapshot_json' | 'template_synced_at' | 'block_overrides_json'>
+    props: Omit<AppraisalProps, 'created_at' | 'updated_at' | 'proposal' | 'market_situation' | 'work_conditions' | 'video_links' | 'template_id' | 'template_snapshot_json' | 'template_synced_at' | 'block_overrides_json' | 'operation_type' | 'currency' | 'rental' | 'contact_name'>
       & {
+        operation_type?: AppraisalOperationType
+        currency?: AppraisalCurrency
+        rental?: AppraisalRentalData | null
+        contact_name?: string | null
         created_at?: string
         updated_at?: string
         proposal?: AppraisalProposalBlock | null
@@ -116,9 +144,18 @@ export class Appraisal {
     if (!props.property_address?.trim()) throw new ValidationError('Dirección es requerida')
     if (!props.neighborhood?.trim()) throw new ValidationError('Barrio es requerido')
     if (!VALID_STATUSES.includes(props.status)) throw new ValidationError(`Estado inválido: "${props.status}"`)
+    const operation_type = props.operation_type ?? 'venta'
+    if (!isOperationType(operation_type)) throw new ValidationError(`Operación inválida: "${operation_type}"`)
+    const currency = props.currency ?? defaultCurrencyFor(operation_type)
+    if (!isCurrency(currency)) throw new ValidationError(`Moneda inválida: "${currency}"`)
     const now = new Date().toISOString()
     return new Appraisal({
       ...props,
+      operation_type,
+      currency,
+      // Los datos de alquiler sólo existen en una tasación de alquiler.
+      rental: operation_type === 'alquiler' ? (props.rental ?? null) : null,
+      contact_name: props.contact_name?.trim() || null,
       proposal: props.proposal ?? null,
       market_situation: props.market_situation ?? null,
       work_conditions: props.work_conditions ?? null,
@@ -151,6 +188,10 @@ export class Appraisal {
   get test_price() { return this.props.test_price }
   get expected_close_price() { return this.props.expected_close_price }
   get usd_per_m2() { return this.props.usd_per_m2 }
+  get operation_type() { return this.props.operation_type }
+  get currency() { return this.props.currency }
+  get rental() { return this.props.rental }
+  get contact_name() { return this.props.contact_name }
   get template_id() { return this.props.template_id }
   get template_snapshot_json() { return this.props.template_snapshot_json }
   get template_synced_at() { return this.props.template_synced_at }

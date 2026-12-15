@@ -86,7 +86,8 @@ export function registerAppraisalRoutes(app: Hono<{ Bindings: Env } & AuthVars>)
       entityId: result.id,
       leadId: body.lead_id ?? null,
       userData: {
-        estimated_value: typeof body.suggested_price === 'number' ? body.suggested_price : null,
+        // Un alquiler mensual en pesos se leería como el valor de una venta.
+        estimated_value: body.operation_type !== 'alquiler' && typeof body.suggested_price === 'number' ? body.suggested_price : null,
       },
       customData: {
         property_address: body.property_address ?? null,

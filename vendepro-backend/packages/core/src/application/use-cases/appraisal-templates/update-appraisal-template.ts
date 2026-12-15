@@ -35,6 +35,7 @@ export class UpdateAppraisalTemplateUseCase {
       org_id: cur.org_id,
       agent_id: cur.agent_id,
       kind: cur.kind,
+      operation_type: cur.operation_type,
       name: input.name ?? cur.name,
       description: input.description !== undefined ? input.description : cur.description,
       preview_image_url: input.preview_image_url !== undefined ? input.preview_image_url : cur.preview_image_url,

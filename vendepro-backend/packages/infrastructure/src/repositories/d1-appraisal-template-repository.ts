@@ -9,7 +9,7 @@ export class D1AppraisalTemplateRepository implements AppraisalTemplateRepositor
     return row ? this.toEntity(row) : null
   }
 
-  async listVisibleTo(orgId: string, filters?: { kind?: AppraisalTemplateKind; onlyActive?: boolean; agentId?: string }): Promise<AppraisalTemplate[]> {
+  async listVisibleTo(orgId: string, filters?: { kind?: AppraisalTemplateKind; operationType?: 'venta' | 'alquiler'; onlyActive?: boolean; agentId?: string }): Promise<AppraisalTemplate[]> {
     let q: string
     const binds: unknown[] = []
 
@@ -25,6 +25,7 @@ export class D1AppraisalTemplateRepository implements AppraisalTemplateRepositor
 
     if (filters?.onlyActive) q += ` AND active = 1`
     if (filters?.kind) { q += ` AND kind = ?`; binds.push(filters.kind) }
+    if (filters?.operationType) { q += ` AND operation_type = ?`; binds.push(filters.operationType) }
     q += ` ORDER BY sort_order ASC, name ASC LIMIT 100`
     const rows = (await this.db.prepare(q).bind(...binds).all()).results as any[]
     return rows.map(r => this.toEntity(r))
@@ -33,16 +34,16 @@ export class D1AppraisalTemplateRepository implements AppraisalTemplateRepositor
   async save(tpl: AppraisalTemplate): Promise<void> {
     const o = tpl.toObject()
     await this.db.prepare(`
-      INSERT INTO appraisal_templates (id, org_id, agent_id, kind, name, description, preview_image_url, blocks_json, is_system, parent_template_id, active, sort_order, created_at, updated_at)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+      INSERT INTO appraisal_templates (id, org_id, agent_id, kind, operation_type, name, description, preview_image_url, blocks_json, is_system, parent_template_id, active, sort_order, created_at, updated_at)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
       ON CONFLICT(id) DO UPDATE SET
-        kind=excluded.kind, name=excluded.name, description=excluded.description,
+        kind=excluded.kind, operation_type=excluded.operation_type, name=excluded.name, description=excluded.description,
         preview_image_url=excluded.preview_image_url, blocks_json=excluded.blocks_json,
         is_system=excluded.is_system, parent_template_id=excluded.parent_template_id,
         active=excluded.active, sort_order=excluded.sort_order, agent_id=excluded.agent_id,
         updated_at=excluded.updated_at
     `).bind(
-      o.id, o.org_id, o.agent_id, o.kind, o.name, o.description, o.preview_image_url,
+      o.id, o.org_id, o.agent_id, o.kind, o.operation_type, o.name, o.description, o.preview_image_url,
       JSON.stringify(o.blocks), o.is_system ? 1 : 0, o.parent_template_id,
       o.active ? 1 : 0, o.sort_order, o.created_at, o.updated_at,
     ).run()
@@ -60,7 +61,7 @@ export class D1AppraisalTemplateRepository implements AppraisalTemplateRepositor
     const blocks = (Array.isArray(raw) ? raw : (raw.blocks ?? [])) as AppraisalTemplateBlock[]
     return AppraisalTemplate.fromPersistence({
       id: row.id, org_id: row.org_id, agent_id: row.agent_id ?? null,
-      kind: row.kind, name: row.name, description: row.description,
+      kind: row.kind, operation_type: row.operation_type === 'alquiler' ? 'alquiler' : 'venta', name: row.name, description: row.description,
       preview_image_url: row.preview_image_url, blocks: blocks as any,
       is_system: !!row.is_system, parent_template_id: row.parent_template_id,
       active: !!row.active, sort_order: row.sort_order,

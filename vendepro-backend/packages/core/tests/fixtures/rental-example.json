@@ -1,0 +1,38 @@
+{
+  "_nota": "Caso de referencia de una tasación de alquiler (dirección ficticia, números reales). ESPEJO: vendepro-frontend/src/lib/__tests__/rental-example.json debe ser idéntico.",
+  "entrada": {
+    "currency": "ARS",
+    "covered_area": 43.5,
+    "semi_area": 6,
+    "total_area": 49.5,
+    "surface_weights": { "covered": 1, "semi": 0.33, "uncovered": 0.25 },
+    "suggested_price": 950000,
+    "test_price": 1050000,
+    "term_months": 24,
+    "fee_pct": 4.15,
+    "comparables": [
+      { "price": 999000, "covered_area": 40, "currency": "ARS", "expenses": 280000 },
+      { "price": 1050000, "covered_area": 44, "currency": "ARS", "expenses": 215000 },
+      { "price": 1100000, "covered_area": 48, "currency": "ARS", "expenses": 350000 }
+    ]
+  },
+  "resultados_esperados": {
+    "comparables_per_m2": [24975, 23864, 22917],
+    "avg_per_m2": 23919,
+    "property_per_m2": 21839,
+    "recommended_diff_pct": -9.5,
+    "recommended_tone": "below",
+    "recommended_text": "El recomendado está 9,5% por debajo del promedio publicado.",
+    "test_tone": "in_line",
+    "test_text": "Está en línea con lo que hoy se publica en la zona.",
+    "weighted_area": 45.48,
+    "weighted_area_text": "45,5",
+    "fee_amount": 946200,
+    "fee_amount_text": "$ 946.200",
+    "vacancy_without_expenses_text": "$ 950.000",
+    "vacancy_without_expenses_complete": false,
+    "recommended_text_money": "$ 950.000",
+    "min_price": 999000,
+    "max_price": 1100000
+  }
+}

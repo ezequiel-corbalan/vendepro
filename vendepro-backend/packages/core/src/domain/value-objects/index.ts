@@ -81,3 +81,13 @@ export {
   enabledModules,
 } from './org-modules'
 export type { OrgPlan, OrgModule, ModuleDefinition } from './org-modules'
+
+// Tasaciones de alquiler
+export {
+  APPRAISAL_OPERATION_TYPES, APPRAISAL_CURRENCIES, RENTAL_DEFAULTS,
+  isOperationType, isCurrency, defaultCurrencyFor, sanitizeRentalData,
+} from './appraisal-rental-data'
+export type {
+  AppraisalOperationType, AppraisalCurrency, AppraisalRentalData,
+  RentalSurfaceWeights, RentalWhyPoint,
+} from './appraisal-rental-data'

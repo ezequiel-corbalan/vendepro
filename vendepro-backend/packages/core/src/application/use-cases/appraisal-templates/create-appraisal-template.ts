@@ -2,6 +2,7 @@ import { AppraisalTemplate } from '../../../domain/entities/appraisal-template'
 import type { AppraisalTemplateRepository } from '../../ports/repositories/appraisal-template-repository'
 import type { AppraisalTemplateKind } from '../../../domain/entities/appraisal-template'
 import type { AppraisalTemplateBlock } from '../../../domain/value-objects/appraisal-block-schemas'
+import type { AppraisalOperationType } from '../../../domain/value-objects/appraisal-rental-data'
 import type { IdGenerator } from '../../ports/id-generator'
 
 export interface CreateAppraisalTemplateInput {
@@ -9,6 +10,7 @@ export interface CreateAppraisalTemplateInput {
   agentId?: string | null
   name: string
   kind: AppraisalTemplateKind
+  operation_type?: AppraisalOperationType
   description?: string | null
   preview_image_url?: string | null
   blocks?: AppraisalTemplateBlock[]
@@ -27,6 +29,7 @@ export class CreateAppraisalTemplateUseCase {
       org_id: input.orgId,
       agent_id: input.agentId ?? null,
       kind: input.kind,
+      operation_type: input.operation_type ?? 'venta',
       name: input.name,
       description: input.description ?? null,
       preview_image_url: input.preview_image_url ?? null,

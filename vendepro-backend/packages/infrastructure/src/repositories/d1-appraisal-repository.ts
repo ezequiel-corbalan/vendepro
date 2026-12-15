@@ -1,4 +1,4 @@
-import { Appraisal } from '@vendepro/core'
+import { Appraisal, sanitizeRentalData } from '@vendepro/core'
 import type { AppraisalRepository, AppraisalFilters, AppraisalComparableProps, AppraisalPublicResult, NewAppraisalComparable } from '@vendepro/core'
 
 export class D1AppraisalRepository implements AppraisalRepository {
@@ -38,6 +38,7 @@ export class D1AppraisalRepository implements AppraisalRepository {
     const row = (await this.db
       .prepare(
         `SELECT a.*, u.full_name AS agent_name,
+                u.phone AS agent_phone, u.email AS agent_email, u.photo_url AS agent_photo_url,
                 o.name AS org_name, o.logo_url AS org_logo_url, o.brand_color AS org_brand_color
          FROM appraisals a
          LEFT JOIN users u ON a.agent_id = u.id
@@ -56,6 +57,12 @@ export class D1AppraisalRepository implements AppraisalRepository {
         name: row.org_name ?? '',
         logo_url: row.org_logo_url ?? null,
         brand_color: row.org_brand_color ?? null,
+      },
+      agent: {
+        name: row.agent_name ?? null,
+        phone: row.agent_phone ?? null,
+        email: row.agent_email ?? null,
+        photo_url: row.agent_photo_url ?? null,
       },
     }
   }
@@ -93,8 +100,9 @@ export class D1AppraisalRepository implements AppraisalRepository {
           agent_id, lead_id, status,
           public_slug,
           proposal_json, market_situation_json, work_conditions_json, video_links_json,
-          created_at, updated_at
-        ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+          created_at, updated_at,
+          operation_type, currency, rental_json, contact_name
+        ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
         ON CONFLICT(id) DO UPDATE SET
           property_address=excluded.property_address,
           neighborhood=excluded.neighborhood,
@@ -125,7 +133,11 @@ export class D1AppraisalRepository implements AppraisalRepository {
           market_situation_json=excluded.market_situation_json,
           work_conditions_json=excluded.work_conditions_json,
           video_links_json=excluded.video_links_json,
-          updated_at=excluded.updated_at`,
+          updated_at=excluded.updated_at,
+          operation_type=excluded.operation_type,
+          currency=excluded.currency,
+          rental_json=excluded.rental_json,
+          contact_name=excluded.contact_name`,
       )
       .bind(
         o.id, o.org_id, o.property_address, o.neighborhood, o.city, o.property_type,
@@ -143,6 +155,9 @@ export class D1AppraisalRepository implements AppraisalRepository {
         o.work_conditions ? JSON.stringify(o.work_conditions) : null,
         o.video_links ? JSON.stringify(o.video_links) : null,
         o.created_at, o.updated_at,
+        o.operation_type, o.currency,
+        o.rental ? JSON.stringify(o.rental) : null,
+        o.contact_name,
       )
       .run()
   }
@@ -198,9 +213,10 @@ export class D1AppraisalRepository implements AppraisalRepository {
            price, usd_per_m2,
            days_on_market, views_per_day, age,
            closing_price_usd, closed_at, source_sold_property_id,
-           sort_order
+           sort_order,
+           currency, expenses, rooms, bathrooms, parking, details, image_url, checked_at
          )
-         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       )
       .bind(
         comparable.id, comparable.appraisal_id, comparable.kind ?? 'publicacion',
@@ -210,6 +226,10 @@ export class D1AppraisalRepository implements AppraisalRepository {
         comparable.days_on_market ?? null, comparable.views_per_day ?? null, comparable.age ?? null,
         comparable.closing_price_usd ?? null, comparable.closed_at ?? null, comparable.source_sold_property_id ?? null,
         comparable.sort_order ?? 0,
+        comparable.currency === 'ARS' ? 'ARS' : 'USD',
+        comparable.expenses ?? null, comparable.rooms ?? null, comparable.bathrooms ?? null,
+        comparable.parking ?? null, comparable.details ?? null, comparable.image_url ?? null,
+        comparable.checked_at ?? null,
       )
       .run()
   }
@@ -231,6 +251,14 @@ export class D1AppraisalRepository implements AppraisalRepository {
       closed_at: string | null
       source_sold_property_id: string | null
       sort_order: number
+      currency: 'USD' | 'ARS'
+      expenses: number | null
+      rooms: number | null
+      bathrooms: number | null
+      parking: number | null
+      details: string | null
+      image_url: string | null
+      checked_at: string | null
     }>,
   ): Promise<void> {
     // Build dynamic UPDATE solo con los campos presentes en el patch.
@@ -244,8 +272,11 @@ export class D1AppraisalRepository implements AppraisalRepository {
       'days_on_market','views_per_day','age',
       'closing_price_usd','closed_at','source_sold_property_id',
       'sort_order',
+      'currency','expenses','rooms','bathrooms','parking','details','image_url','checked_at',
     ] as const
     for (const k of allowed) {
+      // `currency` es NOT NULL con CHECK: un valor raro rompería el UPDATE entero.
+      if (k === 'currency' && k in patch && patch.currency !== 'USD' && patch.currency !== 'ARS') continue
       if (k in patch) {
         fields.push(`${k} = ?`)
         binds.push((patch as any)[k] ?? null)
@@ -290,6 +321,7 @@ export class D1AppraisalRepository implements AppraisalRepository {
       'publication_analysis',
       'suggested_price', 'test_price', 'expected_close_price', 'usd_per_m2',
       'contact_name', 'contact_phone', 'contact_email',
+      'currency',
       'property_id', 'lead_id', 'status', 'public_slug',
       'template_id', 'template_synced_at',
     ]
@@ -299,6 +331,7 @@ export class D1AppraisalRepository implements AppraisalRepository {
       market_situation: 'market_situation_json',
       work_conditions: 'work_conditions_json',
       video_links: 'video_links_json',
+      rental: 'rental_json',
     }
     // JSON columns whose value may arrive already serialized (a string) or as
     // an object — e.g. block_overrides_json comes pre-stringified from the use
@@ -365,6 +398,14 @@ export class D1AppraisalRepository implements AppraisalRepository {
       closed_at: r.closed_at ?? null,
       source_sold_property_id: r.source_sold_property_id ?? null,
       sort_order: r.sort_order ?? 0,
+      currency: (r.currency === 'ARS' ? 'ARS' : 'USD') as 'USD' | 'ARS',
+      expenses: r.expenses ?? null,
+      rooms: r.rooms ?? null,
+      bathrooms: r.bathrooms ?? null,
+      parking: r.parking ?? null,
+      details: r.details ?? null,
+      image_url: r.image_url ?? null,
+      checked_at: r.checked_at ?? null,
     }))
   }
 
@@ -393,6 +434,10 @@ export class D1AppraisalRepository implements AppraisalRepository {
       test_price: row.test_price ?? null,
       expected_close_price: row.expected_close_price ?? null,
       usd_per_m2: row.usd_per_m2 ?? null,
+      operation_type: row.operation_type === 'alquiler' ? 'alquiler' : 'venta',
+      currency: row.currency === 'ARS' ? 'ARS' : 'USD',
+      rental: sanitizeRentalData(row.rental_json),
+      contact_name: row.contact_name ?? null,
       template_id: row.template_id ?? null,
       template_snapshot_json: row.template_snapshot_json ? JSON.parse(row.template_snapshot_json) : null,
       template_synced_at: row.template_synced_at ?? null,

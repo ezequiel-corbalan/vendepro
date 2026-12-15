@@ -1,4 +1,5 @@
 import type { Appraisal, AppraisalComparableKind, AppraisalComparableProps } from '../../../domain/entities/appraisal'
+import type { AppraisalCurrency } from '../../../domain/value-objects/appraisal-rental-data'
 
 export interface AppraisalFilters {
   stage?: string
@@ -8,6 +9,8 @@ export interface AppraisalFilters {
 export interface AppraisalPublicResult {
   appraisal: Appraisal
   org: { name: string; logo_url: string | null; brand_color: string | null }
+  /** Datos de contacto del asesor (los suyos, no los del propietario). */
+  agent?: { name: string | null; phone: string | null; email: string | null; photo_url: string | null }
 }
 
 export interface NewAppraisalComparable {
@@ -27,6 +30,14 @@ export interface NewAppraisalComparable {
   closed_at: string | null
   source_sold_property_id: string | null
   sort_order: number
+  currency?: AppraisalCurrency
+  expenses?: number | null
+  rooms?: number | null
+  bathrooms?: number | null
+  parking?: number | null
+  details?: string | null
+  image_url?: string | null
+  checked_at?: string | null
 }
 
 export interface AppraisalRepository {
