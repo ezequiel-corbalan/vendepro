@@ -59,6 +59,16 @@ function buildCtx(a: any): AppraisalContext {
     comparables: a.comparables ?? [],
     agent: a.agent ?? null,
     org: a.org ?? null,
+    // Alquiler: en venta no se agrega nada.
+    ...(a.operation_type === 'alquiler'
+      ? {
+          operation_type: 'alquiler' as const,
+          currency: a.currency === 'USD' ? 'USD' as const : 'ARS' as const,
+          rental: a.rental ?? null,
+          contact_name: a.contact_name ?? null,
+          created_at: a.created_at ?? null,
+        }
+      : {}),
   }
 }
 

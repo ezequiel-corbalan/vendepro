@@ -103,6 +103,13 @@ describe('informe de alquiler', () => {
     expect(page).not.toContain('$')
   })
 
+  it('si la plantilla no trae honorarios, muestra el porcentaje cargado en la tasación', () => {
+    const { text } = report(rental({ rental: { ...MOCK_RENTAL_APPRAISAL.rental, fee_pct: 4.15, show_fee_amount: true } }))
+    const page = text.slice(text.indexOf('Condiciones de trabajo'), text.indexOf('¿Cómo seguimos?'))
+    expect(page).toContain('4,15%')
+    expect(page).toContain('$ 946.200')
+  })
+
   it('el monto de honorarios sólo aparece si el asesor lo activa', () => {
     const blocks = withData('b-rental-conditions', { main_fee: { label: 'Honorarios', pct: 4.15, note: 'del total del contrato.' } })
     const off = report(rental({ rental: { ...MOCK_RENTAL_APPRAISAL.rental, fee_pct: 4.15 } }), blocks).text

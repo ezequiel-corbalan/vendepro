@@ -21,6 +21,13 @@ interface Props {
   onPatchProperty: (patch: Partial<WizardState['property']>) => void
   onSetPropertyId: (id: string | null) => void
   onSetLead: (id: string | null) => void
+  /**
+   * Pesos propios de la tasación (alquiler). Si vienen, reemplazan a los de la
+   * organización para calcular la superficie ponderada.
+   */
+  weightsOverride?: SurfaceWeights
+  /** Campos extra debajo del formulario (datos de alquiler). */
+  children?: React.ReactNode
 }
 
 export function StepProperty({
@@ -30,8 +37,11 @@ export function StepProperty({
   onPatchProperty,
   onSetPropertyId,
   onSetLead,
+  weightsOverride,
+  children,
 }: Props) {
-  const [weights, setWeights] = useState<SurfaceWeights>(DEFAULT_SURFACE_WEIGHTS)
+  const [orgWeights, setWeights] = useState<SurfaceWeights>(DEFAULT_SURFACE_WEIGHTS)
+  const weights = weightsOverride ?? orgWeights
   const [selectedLead, setSelectedLead] = useState<LeadOption | null>(null)
 
   useEffect(() => {
@@ -212,7 +222,7 @@ export function StepProperty({
         {/* Weighted area — auto-calculado */}
         <Field
           label="Sup. ponderada (m²) · auto"
-          hint={`Pesos: cubierta ${Math.round(weights.covered * 100)}% / semi ${Math.round(weights.semi * 100)}% / descubierta ${Math.round(weights.uncovered * 100)}%. Editalos en Configuración.`}
+          hint={`Pesos: cubierta ${Math.round(weights.covered * 100)}% / semi ${Math.round(weights.semi * 100)}% / descubierta ${Math.round(weights.uncovered * 100)}%. ${weightsOverride ? 'Los cambiás más abajo.' : 'Editalos en Configuración.'}`}
         >
           <div
             className="flex h-[42px] items-center rounded-control border border-primary/20 bg-primary/5 px-3 text-sm font-semibold text-primary"
@@ -237,6 +247,7 @@ export function StepProperty({
           />
         </Field>
       </div>
+      {children}
     </div>
   )
 }

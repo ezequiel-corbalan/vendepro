@@ -64,6 +64,7 @@ app.post('/extract-comparable', async (c) => {
     const fields = await useCase.execute({
       imageBase64: body.imageBase64 || body.image || '',
       mimeType: body.mimeType,
+      ...(body.operation === 'alquiler' ? { operation: 'alquiler' as const } : {}),
     })
     return c.json({ fields })
   } catch (e: any) {
@@ -81,7 +82,10 @@ app.post('/extract-comparable-url', async (c) => {
   try {
     const ai = new GeminiAIService(c.env.GEMINI_API_KEY)
     const useCase = new ExtractComparableFromUrlUseCase(new HttpListingPageFetcher(), ai)
-    const fields = await useCase.execute({ url: body.url ?? '' })
+    const fields = await useCase.execute({
+      url: body.url ?? '',
+      ...(body.operation === 'alquiler' ? { operation: 'alquiler' as const } : {}),
+    })
     return c.json({ fields })
   } catch (e: any) {
     if (typeof e?.statusCode === 'number') return c.json({ error: e.message }, e.statusCode)

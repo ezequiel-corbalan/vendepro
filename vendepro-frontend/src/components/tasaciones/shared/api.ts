@@ -15,10 +15,11 @@ async function throwIfNotOk(r: Response, fallback: string): Promise<void> {
   throw new Error(err?.error ?? `${fallback} (HTTP ${r.status})`)
 }
 
-export async function listTemplates(params?: { active?: boolean; kind?: string }): Promise<any[]> {
+export async function listTemplates(params?: { active?: boolean; kind?: string; operation_type?: 'venta' | 'alquiler' }): Promise<any[]> {
   const qs = new URLSearchParams()
   if (params?.active !== undefined) qs.set('active', params.active ? '1' : '0')
   if (params?.kind) qs.set('kind', params.kind)
+  if (params?.operation_type) qs.set('operation_type', params.operation_type)
   const query = qs.size ? `?${qs}` : ''
   const r = await apiFetch('admin', `/appraisal-templates${query}`)
   await throwIfNotOk(r, 'Error al listar templates')

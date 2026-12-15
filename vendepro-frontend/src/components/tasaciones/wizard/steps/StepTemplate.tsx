@@ -6,10 +6,15 @@ import { OptionCard } from '@/components/ui/OptionCard'
 import { Alert } from '@/components/ui/Alert'
 import { Button } from '@/components/ui/Button'
 import { Text } from '@/components/ui/Typography'
+import { SegmentedControl } from '@/components/ui/SegmentedControl'
+import type { AppraisalOperationType } from '../../renderer/types'
 
 interface Props {
   selectedId: string | null
   onSelect: (id: string | null) => void
+  operation: AppraisalOperationType
+  /** Sin esto la operación no se puede cambiar (tasación ya creada). */
+  onSetOperation?: (op: AppraisalOperationType) => void
 }
 
 /** Grilla de la selección de plantilla. Las tres columnas y el gap son los
@@ -17,7 +22,7 @@ interface Props {
  *  cargar. */
 const GRID = 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4'
 
-export function StepTemplate({ selectedId, onSelect }: Props) {
+export function StepTemplate({ selectedId, onSelect, operation, onSetOperation }: Props) {
   const [templates, setTemplates] = useState<any[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -25,16 +30,26 @@ export function StepTemplate({ selectedId, onSelect }: Props) {
   const load = () => {
     setLoading(true)
     setError(null)
-    listTemplates({ active: true })
+    listTemplates({ active: true, operation_type: operation })
       .then(setTemplates)
       .catch(() => setError('No se pudieron cargar las plantillas'))
       .finally(() => setLoading(false))
   }
 
-  useEffect(() => { load() }, [])
+  useEffect(() => { load() }, [operation]) // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <div className="space-y-4">
+      {onSetOperation && (
+        <div className="space-y-1.5">
+          <Text size="sm" weight="medium" className="block">¿Qué vas a tasar?</Text>
+          <SegmentedControl
+            options={[{ value: 'venta', label: 'Venta' }, { value: 'alquiler', label: 'Alquiler' }]}
+            value={operation}
+            onChange={(v) => onSetOperation(v as AppraisalOperationType)}
+          />
+        </div>
+      )}
       <Text size="sm" tone="muted" className="block">
         Elegí una plantilla para pre-cargar los bloques de la tasación, o empezá de cero.
       </Text>

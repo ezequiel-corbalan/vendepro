@@ -9,6 +9,9 @@ import { StepVariableBlocks } from './steps/StepVariableBlocks'
 import { StepDetails } from './steps/StepDetails'
 import { StepCompetencia } from './steps/StepCompetencia'
 import { StepReview } from './steps/StepReview'
+import { RentalPropertyFields, RENTAL_SURFACE_WEIGHTS } from './rental/RentalPropertyFields'
+import { RentalValueFields } from './rental/RentalValueFields'
+import { RentalComparables } from './rental/RentalComparables'
 import { createAppraisal, updateAppraisal, publishAppraisal, syncTemplate, addComparable, deleteComparable, patchBlockOverride } from '../shared/api'
 import { APPRAISAL_BLOCK_TYPES, type AppraisalBlockType } from '../renderer/types'
 import { useToast } from '@/components/ui/Toast'
@@ -30,6 +33,7 @@ interface Props {
 }
 
 const STEP_LABELS = ['Template', 'Propiedad', 'Bloques', 'FODA + Precios', 'Comparables', 'Revisar']
+const RENTAL_STEP_LABELS = ['Operación', 'Propiedad', 'Bloques', 'Valor y plan', 'Comparables', 'Revisar']
 const TOTAL_STEPS = STEP_LABELS.length
 
 export function WizardShell({ initialTemplateId, initialLeadId, existingAppraisalId, existingComparableIds = [], initialData }: Props) {
@@ -44,6 +48,17 @@ export function WizardShell({ initialTemplateId, initialLeadId, existingAppraisa
   const [publishing, setPublishing] = useState(false)
   const router = useRouter()
   const { toast } = useToast()
+  const isRental = state.operation_type === 'alquiler'
+
+  // Lo que una tasación de alquiler manda además de lo común. En venta va
+  // vacío: el pedido al backend queda idéntico al de siempre.
+  const rentalPayload = () => isRental
+    ? {
+        currency: state.currency,
+        contact_name: state.contact_name,
+        rental: { ...state.rental, surface_weights: state.rental.surface_weights ?? RENTAL_SURFACE_WEIGHTS },
+      }
+    : {}
 
   // Permite saltar a cualquier etapa desde el stepper. Hacia atrás siempre se
   // puede; hacia adelante exige la dirección (único campo obligatorio, igual
@@ -103,6 +118,7 @@ export function WizardShell({ initialTemplateId, initialLeadId, existingAppraisa
         ...restProperty,
         lead_id: state.lead_id,
         ...state.details,
+        ...rentalPayload(),
       })
       if (state.template_id) {
         await syncTemplate(existingAppraisalId!)
@@ -141,6 +157,8 @@ export function WizardShell({ initialTemplateId, initialLeadId, existingAppraisa
         ...restProperty,
         lead_id: state.lead_id,
         ...state.details,
+        ...(isRental ? { operation_type: 'alquiler' } : {}),
+        ...rentalPayload(),
       })
       appraisalId = id
       for (let i = 0; i < state.comparables.length; i++) {
@@ -185,7 +203,7 @@ export function WizardShell({ initialTemplateId, initialLeadId, existingAppraisa
       <Card padded={false}>
         <div className="px-5 pt-5 pb-4 border-b border-gray-100 overflow-x-auto">
           <StepIndicator
-            steps={STEP_LABELS}
+            steps={isRental ? RENTAL_STEP_LABELS : STEP_LABELS}
             current={state.step}
             onStepClick={n => goToStep(n as WizardStep)}
             allowForward
@@ -198,6 +216,8 @@ export function WizardShell({ initialTemplateId, initialLeadId, existingAppraisa
           <StepTemplate
             selectedId={state.template_id}
             onSelect={(id) => dispatch({ type: 'set_template', id })}
+            operation={state.operation_type}
+            onSetOperation={isEditMode ? undefined : (operation) => dispatch({ type: 'set_operation', operation })}
           />
         )}
         {state.step === 2 && (
@@ -208,7 +228,20 @@ export function WizardShell({ initialTemplateId, initialLeadId, existingAppraisa
             onPatchProperty={(p) => dispatch({ type: 'patch_property', patch: p })}
             onSetPropertyId={(id) => dispatch({ type: 'set_property_id', id })}
             onSetLead={(id) => dispatch({ type: 'set_lead', id })}
-          />
+            weightsOverride={isRental ? (state.rental.surface_weights ?? RENTAL_SURFACE_WEIGHTS) : undefined}
+          >
+            {isRental && (
+              <RentalPropertyFields
+                property={state.property}
+                rental={state.rental}
+                contactName={state.contact_name}
+                leadId={state.lead_id}
+                onPatchProperty={(p) => dispatch({ type: 'patch_property', patch: p })}
+                onPatchRental={(patch) => dispatch({ type: 'patch_rental', patch })}
+                onSetContactName={(name) => dispatch({ type: 'set_contact_name', name })}
+              />
+            )}
+          </StepProperty>
         )}
         {state.step === 3 && (
           <StepVariableBlocks
@@ -226,13 +259,38 @@ export function WizardShell({ initialTemplateId, initialLeadId, existingAppraisa
             }
           />
         )}
-        {state.step === 4 && (
+        {state.step === 4 && isRental && (
+          <RentalValueFields
+            details={state.details}
+            rental={state.rental}
+            currency={state.currency}
+            onPatchDetails={(p) => dispatch({ type: 'patch_details', patch: p })}
+            onPatchRental={(patch) => dispatch({ type: 'patch_rental', patch })}
+            onSetCurrency={(currency) => dispatch({ type: 'set_currency', currency })}
+          />
+        )}
+        {state.step === 5 && isRental && (
+          <RentalComparables
+            comparables={state.comparables}
+            currency={state.currency}
+            recommendedPrice={state.details.suggested_price}
+            testPrice={state.details.test_price}
+            coveredArea={state.property.covered_area}
+            rental={state.rental}
+            onAdd={(c) => dispatch({ type: 'add_comparable', comparable: c })}
+            onPatch={(i, patch) => dispatch({ type: 'patch_comparable', index: i, patch })}
+            onRemove={(i) => dispatch({ type: 'remove_comparable', index: i })}
+            onMove={(i, delta) => dispatch({ type: 'move_comparable', index: i, delta })}
+            onPatchRental={(patch) => dispatch({ type: 'patch_rental', patch })}
+          />
+        )}
+        {state.step === 4 && !isRental && (
           <StepDetails
             details={state.details}
             onPatchDetails={(p) => dispatch({ type: 'patch_details', patch: p })}
           />
         )}
-        {state.step === 5 && (
+        {state.step === 5 && !isRental && (
           <StepCompetencia
             comparables={state.comparables}
             onAddComparable={(c) => dispatch({ type: 'add_comparable', comparable: c })}
@@ -249,6 +307,9 @@ export function WizardShell({ initialTemplateId, initialLeadId, existingAppraisa
             comparables={state.comparables}
             customBlocks={state.customBlocks}
             blockOverrides={state.blockOverrides}
+            rentalCtx={isRental
+              ? { operation_type: 'alquiler', currency: state.currency, rental: state.rental, contact_name: state.contact_name }
+              : undefined}
           />
         )}
         </div>

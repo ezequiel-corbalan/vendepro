@@ -1,11 +1,14 @@
 import type {
   ComparablePropertyData,
+  ListingOperation,
   ListingTextExtractor,
 } from '../../ports/services/ai-service'
 import type { ListingPageFetcher } from '../../ports/services/listing-page-fetcher'
 
 export interface ExtractComparableFromUrlInput {
   url: string
+  /** 'alquiler' lee monto y moneda tal cual están publicados. Default: venta. */
+  operation?: ListingOperation
 }
 
 /**
@@ -103,6 +106,7 @@ export class ExtractComparableFromUrlUseCase {
     const fields = await this.extractor.extractComparableFromText({
       text: page.text,
       sourceUrl: parsed.toString(),
+      ...(input.operation === 'alquiler' ? { operation: 'alquiler' as const } : {}),
     })
 
     // El link lo tenemos con certeza; que el modelo lo "lea" de la página es

@@ -1,6 +1,8 @@
 'use client'
 import { useReducer } from 'react'
-import type { AppraisalBlockType, AppraisalComparable, BlockOverrides } from '../renderer/types'
+import type {
+  AppraisalBlockType, AppraisalComparable, AppraisalCurrency, AppraisalOperationType, AppraisalRentalData, BlockOverrides,
+} from '../renderer/types'
 
 export interface CustomBlock {
   type: AppraisalBlockType
@@ -11,6 +13,14 @@ export type WizardStep = 1 | 2 | 3 | 4 | 5 | 6
 
 export interface WizardState {
   step: WizardStep
+  /** Venta o alquiler. Se elige al empezar y no cambia después de creada. */
+  operation_type: AppraisalOperationType
+  /** Moneda de los valores. Venta: USD. Alquiler: pesos salvo que se cambie. */
+  currency: AppraisalCurrency
+  /** Datos propios de una tasación de alquiler. En venta queda vacío. */
+  rental: AppraisalRentalData
+  /** "Preparada para" (portada del informe de alquiler). */
+  contact_name: string | null
   template_id: string | null
   property_id: string | null
   property: {
@@ -49,6 +59,10 @@ type Action =
   | { type: 'back' }
   | { type: 'goto'; step: WizardStep }
   | { type: 'set_template'; id: string | null }
+  | { type: 'set_operation'; operation: AppraisalOperationType }
+  | { type: 'set_currency'; currency: AppraisalCurrency }
+  | { type: 'patch_rental'; patch: Partial<AppraisalRentalData> }
+  | { type: 'set_contact_name'; name: string | null }
   | { type: 'patch_property'; patch: Partial<WizardState['property']> }
   | { type: 'set_property_id'; id: string | null }
   | { type: 'set_lead'; id: string | null }
@@ -64,6 +78,10 @@ type Action =
 
 export const initialState: WizardState = {
   step: 1,
+  operation_type: 'venta',
+  currency: 'USD',
+  rental: {},
+  contact_name: null,
   template_id: null,
   property_id: null,
   lead_id: null,
@@ -88,6 +106,24 @@ export function wizardReducer(state: WizardState, action: Action): WizardState {
       // Limpiamos también customBlocks: si se elige un template, los bloques
       // del modo "desde cero" no tienen sentido.
       return { ...state, template_id: action.id, blockOverrides: {}, customBlocks: action.id ? [] : state.customBlocks }
+    case 'set_operation':
+      // Las plantillas y los comparables son de una operación: al cambiarla se
+      // sueltan, igual que al cambiar de plantilla.
+      if (action.operation === state.operation_type) return state
+      return {
+        ...state,
+        operation_type: action.operation,
+        currency: action.operation === 'alquiler' ? 'ARS' : 'USD',
+        template_id: null,
+        blockOverrides: {},
+        comparables: [],
+      }
+    case 'set_currency':
+      return { ...state, currency: action.currency }
+    case 'patch_rental':
+      return { ...state, rental: { ...state.rental, ...action.patch } }
+    case 'set_contact_name':
+      return { ...state, contact_name: action.name }
     case 'patch_property':
       return { ...state, property: { ...state.property, ...action.patch } }
     case 'set_property_id':

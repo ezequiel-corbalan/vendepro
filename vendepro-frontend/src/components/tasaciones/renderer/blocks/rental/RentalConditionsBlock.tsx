@@ -37,11 +37,17 @@ export function hasRentalConditions(data: RentalConditionsData): boolean {
 
 /** "Condiciones de trabajo": honorarios, contrato propuesto y documentación. */
 export function RentalConditionsBlock({ data, appraisal, attrs }: Props) {
-  if (!hasRentalConditions(data)) return null
   const r = appraisal.rental ?? {}
+  if (!hasRentalConditions(data) && !(typeof r.fee_pct === 'number' && r.fee_pct > 0)) return null
   const currency = appraisal.currency ?? 'ARS'
 
-  const fee = data.main_fee && data.main_fee.pct > 0 && text(data.main_fee.label) ? data.main_fee : null
+  const templateFee = data.main_fee && data.main_fee.pct > 0 && text(data.main_fee.label) ? data.main_fee : null
+  // Si la plantilla no trae honorarios pero el asesor cargó el porcentaje en
+  // la tasación, se muestra ese (el cálculo es sobre el total del contrato).
+  const fee = templateFee
+    ?? (typeof r.fee_pct === 'number' && r.fee_pct > 0
+      ? { label: 'Honorarios', pct: r.fee_pct, note: 'del total del contrato.' }
+      : null)
   // El monto en pesos lo activa el asesor en cada tasación; la cuenta la hace el código.
   const feePct = r.fee_pct ?? fee?.pct
   const amount = r.show_fee_amount === true ? feeAmount(appraisal.prices?.suggested, r.term_months, feePct) : null

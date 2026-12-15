@@ -28,6 +28,91 @@
       "cwd": "vendepro-backend/packages/api-public",
       "port": 8708,
       "autoPort": false
+    },
+    {
+      "name": "api-auth-local",
+      "runtimeExecutable": "npx",
+      "runtimeArgs": [
+        "wrangler",
+        "dev",
+        "--port",
+        "8701",
+        "--inspector-port",
+        "9231",
+        "--persist-to",
+        "../../../.wrangler-local-state"
+      ],
+      "cwd": "vendepro-backend/packages/api-auth",
+      "port": 8701,
+      "autoPort": false
+    },
+    {
+      "name": "api-crm-local",
+      "runtimeExecutable": "npx",
+      "runtimeArgs": [
+        "wrangler",
+        "dev",
+        "--port",
+        "8702",
+        "--inspector-port",
+        "9232",
+        "--persist-to",
+        "../../../.wrangler-local-state"
+      ],
+      "cwd": "vendepro-backend/packages/api-crm",
+      "port": 8702,
+      "autoPort": false
+    },
+    {
+      "name": "api-properties-local",
+      "runtimeExecutable": "npx",
+      "runtimeArgs": [
+        "wrangler",
+        "dev",
+        "--port",
+        "8703",
+        "--inspector-port",
+        "9233",
+        "--persist-to",
+        "../../../.wrangler-local-state"
+      ],
+      "cwd": "vendepro-backend/packages/api-properties",
+      "port": 8703,
+      "autoPort": false
+    },
+    {
+      "name": "api-ai-local",
+      "runtimeExecutable": "npx",
+      "runtimeArgs": [
+        "wrangler",
+        "dev",
+        "--port",
+        "8706",
+        "--inspector-port",
+        "9234",
+        "--persist-to",
+        "../../../.wrangler-local-state"
+      ],
+      "cwd": "vendepro-backend/packages/api-ai",
+      "port": 8706,
+      "autoPort": false
+    },
+    {
+      "name": "api-admin-local",
+      "runtimeExecutable": "npx",
+      "runtimeArgs": [
+        "wrangler",
+        "dev",
+        "--port",
+        "8707",
+        "--inspector-port",
+        "9235",
+        "--persist-to",
+        "../../../.wrangler-local-state"
+      ],
+      "cwd": "vendepro-backend/packages/api-admin",
+      "port": 8707,
+      "autoPort": false
     }
   ]
 }

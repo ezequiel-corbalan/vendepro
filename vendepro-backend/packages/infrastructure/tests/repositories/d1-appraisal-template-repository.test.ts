@@ -3,14 +3,15 @@ import { Miniflare } from 'miniflare'
 import { D1AppraisalTemplateRepository } from '../../src/repositories/d1-appraisal-template-repository'
 import { AppraisalTemplate } from '@vendepro/core'
 
-// ⚠️ Mantener sincronizado con migraciones v2 (017 + 025).
+// ⚠️ Mantener sincronizado con migraciones v2 (017 + 025 + 066).
 // `agent_id` se agregó en migración 025 — sin él, el INSERT del repo falla.
 const MIGRATION_INIT = `
 CREATE TABLE appraisal_templates (
   id TEXT PRIMARY KEY, org_id TEXT, agent_id TEXT, kind TEXT, name TEXT, description TEXT,
   preview_image_url TEXT, blocks_json TEXT, is_system INTEGER DEFAULT 0,
   parent_template_id TEXT, active INTEGER DEFAULT 1, sort_order INTEGER DEFAULT 0,
-  created_at TEXT, updated_at TEXT
+  created_at TEXT, updated_at TEXT,
+  operation_type TEXT NOT NULL DEFAULT 'venta'
 );
 `
 
@@ -50,5 +51,13 @@ describe('D1AppraisalTemplateRepository', () => {
   it('countUsingTemplate returns 0 when no appraisals table exists', async () => {
     const n = await repo.countUsingTemplate('t1')
     expect(n).toBe(0)
+  })
+
+  it('guarda y filtra por operación (venta por defecto, alquiler aparte)', async () => {
+    await repo.save(makeTemplate({ id: 'venta-1' }))
+    await repo.save(makeTemplate({ id: 'alq-1', operation_type: 'alquiler' }))
+    const found = await repo.findById('alq-1', 'o1')
+    expect(found?.toObject().operation_type).toBe('alquiler')
+    expect((await repo.findById('venta-1', 'o1'))?.toObject().operation_type).toBe('venta')
   })
 })

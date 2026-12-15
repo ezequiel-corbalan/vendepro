@@ -262,3 +262,43 @@ describe('GeminiAIService · suggestAppraisalPricing', () => {
     await expect(svc().suggestAppraisalPricing(ctx)).rejects.toMatchObject({ statusCode: 502 })
   })
 })
+
+describe('GeminiAIService · avisos de ALQUILER', () => {
+  const rental = {
+    address: 'Calle Uno 2065', total_area: null, covered_area: '44',
+    amount: 1050000, currency: 'ARS', expenses: 215000, rooms: 2, bathrooms: 1,
+    details: 'Semipiso con balcón, pileta y SUM', construction_year: 2015,
+  }
+
+  it('devuelve monto y moneda tal cual están publicados, sin convertir', async () => {
+    const f = vi.spyOn(globalThis, 'fetch' as any).mockResolvedValue(ok(JSON.stringify(rental)) as any)
+    const r = await svc().extractComparableFromText({ text: 'Alquiler...', operation: 'alquiler' })
+    expect(r.price).toBe(1050000)
+    expect(r.currency).toBe('ARS')
+    expect(r.expenses).toBe(215000)
+    expect(r.rooms).toBe(2)
+    expect(r.bathrooms).toBe(1)
+    expect(r.covered_area).toBe(44)
+    expect(r.usd_per_m2).toBeNull()
+    const body = JSON.parse((f.mock.calls[0]![1] as any).body)
+    expect(body.messages[0].content).toContain('ALQUILER')
+    expect(body.messages[0].content).toContain('NO conviertas')
+  })
+
+  it('sin moneda reconocible no devuelve precio', async () => {
+    vi.spyOn(globalThis, 'fetch' as any).mockResolvedValue(ok(JSON.stringify({ ...rental, currency: 'pesos?' })) as any)
+    const r = await svc().extractComparableFromScreenshot('YmFzZTY0', 'image/png', 'alquiler')
+    expect(r.price).toBeNull()
+    expect(r.currency).toBeNull()
+  })
+
+  it('venta sigue usando su prompt: sin operación no cambia nada', async () => {
+    const f = vi.spyOn(globalThis, 'fetch' as any).mockResolvedValue(ok(JSON.stringify({ price: 99000 })) as any)
+    const r = await svc().extractComparableFromText({ text: 'Departamento en venta...' })
+    expect(r.price).toBe(99000)
+    expect(r.currency).toBeUndefined()
+    const body = JSON.parse((f.mock.calls[0]![1] as any).body)
+    expect(body.messages[0].content).toContain('price siempre en USD')
+    expect(body.messages[0].content).not.toContain('ALQUILER')
+  })
+})

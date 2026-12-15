@@ -26,6 +26,9 @@ import { SegmentedControl } from '@/components/ui/SegmentedControl'
 import { useToast } from '@/components/ui/Toast'
 import { BlockField, BlockInput, BlockTextarea } from './BlockField'
 import { useConfirm } from '@/components/ui/useConfirm'
+import { RentalPropertyFields, RENTAL_SURFACE_WEIGHTS } from '../wizard/rental/RentalPropertyFields'
+import { RentalValueFields } from '../wizard/rental/RentalValueFields'
+import { RentalComparables } from '../wizard/rental/RentalComparables'
 
 interface Props {
   initial: any
@@ -51,6 +54,16 @@ function buildCtx(a: any, org: OrgCtx | null): AppraisalContext {
     comparables: a.comparables ?? [],
     agent: a.agent ?? (a.agent_name ? { name: a.agent_name, phone: a.agent_phone ?? null, email: a.agent_email ?? null, avatar_url: a.agent_avatar_url ?? null } : null),
     org: a.org ?? org,
+    // Alquiler: en venta no se agrega nada y el contexto queda como siempre.
+    ...(a.operation_type === 'alquiler'
+      ? {
+          operation_type: 'alquiler' as const,
+          currency: a.currency === 'USD' ? 'USD' as const : 'ARS' as const,
+          rental: a.rental ?? null,
+          contact_name: a.contact_name ?? null,
+          created_at: a.created_at ?? null,
+        }
+      : {}),
   }
 }
 
@@ -68,7 +81,16 @@ export function EditorShell({ initial, snapshot, context }: Props) {
   const [pdfStatus, setPdfStatus] = useState<'idle' | 'generating' | 'error'>('idle')
   const [monthlyUsed, setMonthlyUsed] = useState<number | null>(null)
 
-  const [weights, setWeights] = useState<SurfaceWeights>(DEFAULT_SURFACE_WEIGHTS)
+  const [orgWeights, setWeights] = useState<SurfaceWeights>(DEFAULT_SURFACE_WEIGHTS)
+  // Alquiler pondera con los pesos de la tasación, no con los de la
+  // organización (que son los de venta). Sin esto el editor recalculaba la
+  // superficie con otros pesos y la guardaba encima.
+  const isRental = state.appraisal.operation_type === 'alquiler'
+  const rental = (state.appraisal.rental ?? {}) as import('../renderer/types').AppraisalRentalData
+  const rentalCurrency: 'ARS' | 'USD' = state.appraisal.currency === 'USD' ? 'USD' : 'ARS'
+  const weights: SurfaceWeights = isRental ? (rental.surface_weights ?? RENTAL_SURFACE_WEIGHTS) : orgWeights
+  const patchRental = (patch: Record<string, unknown>) =>
+    dispatch({ type: 'patch_appraisal', patch: { rental: { ...rental, ...patch } } })
   const [orgCtx, setOrgCtx] = useState<OrgCtx | null>(null)
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [publishing, setPublishing] = useState(false)
@@ -162,6 +184,17 @@ export function EditorShell({ initial, snapshot, context }: Props) {
         closing_price_usd: data.closing_price_usd ?? null,
         closed_at: data.closed_at ?? null,
         source_sold_property_id: data.source_sold_property_id ?? null,
+        ...(isRental
+          ? {
+              currency: data.currency ?? rentalCurrency,
+              expenses: data.expenses ?? null,
+              rooms: data.rooms ?? null,
+              bathrooms: data.bathrooms ?? null,
+              parking: data.parking ?? null,
+              details: data.details ?? null,
+              image_url: data.image_url ?? null,
+            }
+          : {}),
       })
       setComparables(prev => [...prev, { ...data, id: result.id, sort_order: prev.length }])
     } catch (e: any) {
@@ -378,6 +411,45 @@ export function EditorShell({ initial, snapshot, context }: Props) {
             </div>
           </section>
 
+          {isRental && (
+            <div className="mt-6 space-y-8">
+              <RentalPropertyFields
+                compact
+                property={{ address: state.appraisal.property_address ?? '' }}
+                rental={rental}
+                contactName={state.appraisal.contact_name ?? null}
+                leadId={null}
+                onPatchProperty={() => { /* los metros se editan arriba */ }}
+                onPatchRental={patchRental}
+                onSetContactName={(name) => dispatch({ type: 'patch_appraisal', patch: { contact_name: name } })}
+              />
+              <RentalValueFields
+                compact
+                details={state.appraisal}
+                rental={rental}
+                currency={rentalCurrency}
+                onPatchDetails={(patch) => dispatch({ type: 'patch_appraisal', patch })}
+                onPatchRental={patchRental}
+              />
+              {compError && <Alert tone="danger" className="px-2 py-1 text-xs">{compError}</Alert>}
+              <RentalComparables
+                compact
+                comparables={comparables as any}
+                currency={rentalCurrency}
+                recommendedPrice={state.appraisal.suggested_price}
+                testPrice={state.appraisal.test_price}
+                coveredArea={state.appraisal.covered_area}
+                rental={rental}
+                onAdd={(c) => handleAddComparable(c)}
+                onPatch={(i, patch) => { const id = comparables[i]?.id; if (id) handlePatchComparable(id, patch as Partial<ComparableData>) }}
+                onRemove={(i) => { const id = comparables[i]?.id; if (id) handleRemoveComparable(id) }}
+                onMove={(i, delta) => handleMoveComparable(i, delta)}
+                onPatchRental={patchRental}
+              />
+            </div>
+          )}
+
+          {!isRental && <>
           <section className="mt-6">
             <div className="flex items-center justify-between">
               <SectionTitle>Precios</SectionTitle>
@@ -436,6 +508,7 @@ export function EditorShell({ initial, snapshot, context }: Props) {
               />
             </div>
           </section>
+          </>}
 
           {state.snapshot.some(b => !FREE_BLOCK_TYPES.has(b.type)) && (
             <section className="mt-6">

@@ -127,6 +127,61 @@ function toComparable(p: any): ComparablePropertyData {
   }
 }
 
+// Aviso de ALQUILER. Prompt aparte a propósito: el de venta convierte todo a
+// USD, y un alquiler se publica (y se tasa) en la moneda del aviso. Tocar el
+// prompt de venta para cubrir los dos casos cambiaría lecturas que hoy andan.
+const RENTAL_COMPARABLE_PROMPT = `Estás leyendo un aviso de ALQUILER de una propiedad (Zonaprop, Argenprop o similar), ya sea una captura de pantalla o el texto de la página.
+Extraé los datos en JSON con esta forma exacta:
+
+{
+  "address": "calle y número o intersección, o null",
+  "zonaprop_url": "URL si aparece visible, o null",
+  "total_area": número en m² (superficie total) o null,
+  "covered_area": número en m² (superficie cubierta) o null,
+  "amount": precio mensual del alquiler, número sin signo ni separadores, o null,
+  "currency": "ARS" si está en pesos, "USD" si está en dólares, o null,
+  "expenses": expensas mensuales en pesos, número, o null,
+  "rooms": cantidad de ambientes, o null,
+  "bathrooms": cantidad de baños, o null,
+  "parking": cantidad de cocheras, o null,
+  "details": "hasta 60 caracteres con lo que destaca el aviso (amenities, piso, balcón), o null",
+  "construction_year": año de construcción tal como figura (número de 4 dígitos), o null
+}
+
+Reglas:
+- Si el valor no aparece o es ambiguo, usá null. NUNCA tomes datos de secciones
+  tipo "propiedades similares" o "también te puede interesar": son OTRAS propiedades.
+- amount y currency van TAL CUAL están publicados. NO conviertas de una moneda a otra.
+- amount es el alquiler mensual, sin sumarle las expensas.
+- NO calcules precio por m² ni la antigüedad: eso lo calcula el sistema.
+- details sólo con lo que dice el aviso. No inventes ni opines.
+- Devolvé SOLO el JSON, sin explicaciones, sin markdown.`
+
+/** Normaliza la lectura de un aviso de alquiler al contrato del puerto. */
+function toRentalComparable(p: any): ComparablePropertyData {
+  const currency = p.currency === 'ARS' || p.currency === 'USD' ? p.currency : null
+  const details = typeof p.details === 'string' && p.details.trim() ? p.details.trim().slice(0, 120) : null
+  return {
+    address: typeof p.address === 'string' ? p.address : null,
+    zonaprop_url: typeof p.zonaprop_url === 'string' ? p.zonaprop_url : null,
+    total_area: num(p.total_area),
+    covered_area: num(p.covered_area),
+    // Sin moneda reconocible no hay precio: un número suelto no dice si son
+    // pesos o dólares y el asesor lo tomaría por bueno.
+    price: currency ? num(p.amount) : null,
+    currency: currency && num(p.amount) !== null ? currency : null,
+    expenses: num(p.expenses),
+    rooms: num(p.rooms),
+    bathrooms: num(p.bathrooms),
+    parking: num(p.parking),
+    details,
+    usd_per_m2: null,
+    days_on_market: null,
+    views_per_day: null,
+    age: ageFromConstructionYear(num(p.construction_year)),
+  }
+}
+
 const PORTAL_REPORT_PROMPT = `Este PDF es un reporte de performance de una propiedad publicada, exportado desde un CRM inmobiliario (KiteProp).
 Extraé las métricas en JSON con esta forma exacta:
 
@@ -328,14 +383,17 @@ Sin explicaciones y sin markdown.`,
   async extractComparableFromScreenshot(
     imageBase64: string,
     mimeType?: string,
+    operation?: import('@vendepro/core').ListingOperation,
   ): Promise<ComparablePropertyData> {
+    const rental = operation === 'alquiler'
     const raw = await this.vision(
       imageBase64,
       mimeType,
-      COMPARABLE_PROMPT,
+      rental ? RENTAL_COMPARABLE_PROMPT : COMPARABLE_PROMPT,
       { maxTokens: 800, timeoutMs: 20_000 },
     )
-    return toComparable(parseJsonLoose(raw) ?? {})
+    const parsed = parseJsonLoose(raw) ?? {}
+    return rental ? toRentalComparable(parsed) : toComparable(parsed)
   }
 
   // ── aviso desde el TEXTO de la página (flujo "pegá el link") ──
@@ -347,7 +405,7 @@ Sin explicaciones y sin markdown.`,
     if (!text) throw badInput('La página del aviso vino vacía.')
     const raw = await this.chat(
       [
-        { role: 'system', content: COMPARABLE_PROMPT },
+        { role: 'system', content: input.operation === 'alquiler' ? RENTAL_COMPARABLE_PROMPT : COMPARABLE_PROMPT },
         {
           role: 'user',
           content: `${input.sourceUrl ? `URL del aviso: ${input.sourceUrl}\n\n` : ''}Texto de la página:\n${text}`,
@@ -355,7 +413,8 @@ Sin explicaciones y sin markdown.`,
       ],
       { maxTokens: 800, timeoutMs: 25_000 },
     )
-    return toComparable(parseJsonLoose(raw) ?? {})
+    const parsed = parseJsonLoose(raw) ?? {}
+    return input.operation === 'alquiler' ? toRentalComparable(parsed) : toComparable(parsed)
   }
 
   // ── reporte de KiteProp en PDF ────────────────────────────────
