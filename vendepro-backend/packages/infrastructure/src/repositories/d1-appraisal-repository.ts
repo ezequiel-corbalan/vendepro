@@ -39,7 +39,8 @@ export class D1AppraisalRepository implements AppraisalRepository {
       .prepare(
         `SELECT a.*, u.full_name AS agent_name,
                 u.phone AS agent_phone, u.email AS agent_email, u.photo_url AS agent_photo_url,
-                o.name AS org_name, o.logo_url AS org_logo_url, o.brand_color AS org_brand_color
+                o.name AS org_name, o.logo_url AS org_logo_url, o.brand_color AS org_brand_color,
+                o.brand_accent_color AS org_brand_accent_color
          FROM appraisals a
          LEFT JOIN users u ON a.agent_id = u.id
          LEFT JOIN organizations o ON a.org_id = o.id
@@ -57,6 +58,9 @@ export class D1AppraisalRepository implements AppraisalRepository {
         name: row.org_name ?? '',
         logo_url: row.org_logo_url ?? null,
         brand_color: row.org_brand_color ?? null,
+        // Sólo el informe de alquiler usa el color secundario de la marca; en
+        // venta no se manda para que los informes existentes no cambien.
+        ...(row.operation_type === 'alquiler' ? { brand_accent_color: row.org_brand_accent_color ?? null } : {}),
       },
       agent: {
         name: row.agent_name ?? null,

@@ -475,6 +475,12 @@ export class D1PropertyRepository implements PropertyRepository {
       agent_name: row.agent_name ?? undefined,
       last_external_report_at: row.last_external_report_at ?? null,
       last_report_at: row.last_report_at ?? null,
+      bathrooms: row.bathrooms ?? null,
+      covered_m2: row.covered_m2 ?? null,
+      parking_spaces: row.parking_spaces ?? null,
+      antiquity_years: row.antiquity_years ?? null,
+      expenses: row.expenses ?? null,
+      expenses_currency: row.expenses_currency ?? null,
     })
   }
 }

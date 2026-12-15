@@ -17,6 +17,7 @@ export interface ExtractedComparable {
   bathrooms?: number | null
   parking?: number | null
   details?: string | null
+  image_url?: string | null
 }
 
 /**

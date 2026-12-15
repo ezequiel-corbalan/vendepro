@@ -210,6 +210,16 @@ const RentalConditionsData = z.object({
   docs_title: z.string().max(120).optional(),
   required_docs: z.array(z.string().min(1).max(160)).max(20).optional(),
   docs_note: z.string().max(300).optional(),
+  /** Valores con los que arranca cada tasación nueva hecha con esta plantilla. */
+  defaults: z.object({
+    adjustment_index: z.string().max(40).optional(),
+    adjustment_frequency: z.string().max(40).optional(),
+    term_months: z.number().int().positive().max(120).optional(),
+    trial_days: z.number().int().positive().max(365).optional(),
+    review_day: z.number().int().positive().max(365).optional(),
+    show_fee_amount: z.boolean().optional(),
+    pre_publication_tasks: z.array(z.string().min(1).max(160)).max(8).optional(),
+  }).optional(),
 })
 
 const NumberedStepsData = z.object({

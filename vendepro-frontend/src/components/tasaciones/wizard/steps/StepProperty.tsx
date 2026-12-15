@@ -73,7 +73,10 @@ export function StepProperty({
       .catch(() => { /* no-op */ })
   }, [leadId]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const computedWeighted = calcWeightedArea(
+  // En alquiler, sin los metros cubiertos no hay ponderada: contar todo como
+  // descubierto daría un número equivocado que terminaría en el informe.
+  const missingCovered = !!weightsOverride && !property.covered_area
+  const computedWeighted = missingCovered ? null : calcWeightedArea(
     property.covered_area,
     property.semi_area,
     property.total_area,
@@ -83,10 +86,10 @@ export function StepProperty({
   // Mantener sincronizado el valor calculado con el campo persistido.
   // Solo actualizamos si difiere — evita ciclos infinitos en re-renders.
   useEffect(() => {
-    if (computedWeighted !== null && computedWeighted !== property.weighted_area) {
+    if ((computedWeighted !== null || missingCovered) && computedWeighted !== (property.weighted_area ?? null)) {
       onPatchProperty({ weighted_area: computedWeighted })
     }
-  }, [computedWeighted])
+  }, [computedWeighted, missingCovered])
 
   const selectedValue = propertyId
     ? {

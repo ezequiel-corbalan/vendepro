@@ -52,6 +52,8 @@ export interface ComparablePropertyData {
   parking?: number | null
   /** Resumen corto de lo que destaca el aviso (amenities, piso, balcón). */
   details?: string | null
+  /** Foto de portada del aviso (sólo al leer un link de alquiler). */
+  image_url?: string | null
 }
 
 /** Qué tipo de aviso se está leyendo. Sin indicar, es de venta. */

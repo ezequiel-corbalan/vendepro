@@ -1,6 +1,6 @@
 'use client'
 import { useRef, useState } from 'react'
-import { ArrowDown, ArrowUp, Building2, ImageIcon, Link2, Plus, Sparkles, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, Building2, ImageIcon, Link2, X } from 'lucide-react'
 import { Alert } from '@/components/ui/Alert'
 import { Button } from '@/components/ui/Button'
 import { Card } from '@/components/ui/Card'
@@ -15,20 +15,10 @@ import {
 import {
   clipboardImageFromEvent, extractComparableFromImage, extractComparableFromUrl, type ExtractedComparable,
 } from '../../shared/extract-comparable'
-import type { AppraisalCurrency, AppraisalRentalData } from '../../renderer/types'
-import type { WizardState } from '../use-wizard-form'
-import { NumField, TextField, AreaField } from './fields'
-
-export type RentalComparableRow = WizardState['comparables'][number]
-
-export function emptyRentalComparable(currency: AppraisalCurrency): RentalComparableRow {
-  return {
-    kind: 'publicacion', zonaprop_url: null, address: null, total_area: null, covered_area: null,
-    price: null, usd_per_m2: null, days_on_market: null, views_per_day: null, age: null,
-    closing_price_usd: null, closed_at: null, source_sold_property_id: null,
-    currency,
-  }
-}
+import type { AppraisalCurrency } from '../../renderer/types'
+import { NumField, TextField } from './fields'
+import { RentalListingIntake } from './RentalListingIntake'
+import type { RentalComparableRow } from './rental-comparable-row'
 
 interface Props {
   comparables: RentalComparableRow[]
@@ -37,12 +27,10 @@ interface Props {
   recommendedPrice: number | null | undefined
   testPrice: number | null | undefined
   coveredArea: number | null | undefined
-  rental: AppraisalRentalData
-  onAdd: (c: RentalComparableRow) => void
+  onAdd: (c: RentalComparableRow) => void | Promise<void>
   onPatch: (index: number, patch: Partial<RentalComparableRow>) => void
   onRemove: (index: number) => void
   onMove: (index: number, delta: -1 | 1) => void
-  onPatchRental: (patch: Partial<AppraisalRentalData>) => void
   /** Panel angosto del editor: como mucho dos columnas. */
   compact?: boolean
 }
@@ -55,13 +43,18 @@ function diffLabel(diffPct: number): string {
 
 /** Paso "Comparables" de una tasación de alquiler: avisos publicados, en la moneda del aviso. */
 export function RentalComparables({
-  comparables, currency, recommendedPrice, testPrice, coveredArea, rental,
-  onAdd, onPatch, onRemove, onMove, onPatchRental, compact,
+  comparables, currency, recommendedPrice, testPrice, coveredArea,
+  onAdd, onPatch, onRemove, onMove, compact,
 }: Props) {
   const market = summarizeRentalMarket({
     recommendedPrice, testPrice, coveredArea, currency,
     comparables: comparables.map((c) => ({ price: c.price, covered_area: c.covered_area, currency: c.currency })),
   })
+  const tiles = [
+    market.avgPerM2 !== null && { label: `Promedio de ${market.countedCount} avisos`, value: `${formatMoney(market.avgPerM2, currency)} / m²` },
+    market.propertyPerM2 !== null && { label: 'La propiedad, al valor recomendado', value: `${formatMoney(market.propertyPerM2, currency)} / m²` },
+    market.recommended && { label: 'Recomendado contra el mercado', value: diffLabel(market.recommended.diffPct) },
+  ].filter((t): t is { label: string; value: string } => !!t)
   const missing = MIN_COMPARABLES_FOR_AVERAGE - market.countedCount
 
   return (
@@ -69,38 +62,24 @@ export function RentalComparables({
       <header>
         <Heading level={3}>Con qué compite la propiedad</Heading>
         <Text size="sm" tone="muted" className="mt-1">
-          Sumá 3 o 4 alquileres similares publicados hoy. Pegá el link del aviso y lo leemos; si el portal no deja,
-          pegá una captura. El precio se guarda tal cual está publicado, sin convertir.
+          Sumá 3 o 4 alquileres similares publicados hoy. El precio se guarda tal cual está publicado, sin convertir.
         </Text>
       </header>
 
+      <RentalListingIntake currency={currency} onAdd={onAdd} />
+
       {/* Las cuentas en vivo: lo mismo que va a salir en el informe. */}
-      <div className={compact ? 'grid grid-cols-1 gap-3' : 'grid grid-cols-1 gap-3 sm:grid-cols-3'}>
-        <StatTile
-          label={market.avgPerM2 !== null ? `Promedio de ${market.countedCount} avisos` : 'Promedio por m²'}
-          value={market.avgPerM2 !== null ? `${formatMoney(market.avgPerM2, currency)} / m²` : 'Sin promedio'}
-        />
-        <StatTile
-          label="La propiedad, al valor recomendado"
-          value={market.propertyPerM2 !== null ? `${formatMoney(market.propertyPerM2, currency)} / m²` : 'Falta valor o m²'}
-        />
-        <StatTile
-          label="Recomendado contra el mercado"
-          value={market.recommended ? diffLabel(market.recommended.diffPct) : 'Sin comparación'}
-        />
-      </div>
+      {tiles.length > 0 && (
+        <div className={compact ? 'grid grid-cols-1 gap-3' : 'grid grid-cols-1 gap-3 sm:grid-cols-3'}>
+          {tiles.map((t) => <StatTile key={t.label} label={t.label} value={t.value} />)}
+        </div>
+      )}
       {missing > 0 && (
         <Alert tone="info">
           {`Con menos de ${MIN_COMPARABLES_FOR_AVERAGE} avisos en ${currency === 'ARS' ? 'pesos' : 'dólares'} el informe no muestra promedio ni comparación. `}
           {missing === 1 ? 'Falta 1.' : `Faltan ${missing}.`}
         </Alert>
       )}
-
-      <div>
-        <Button onClick={() => onAdd(emptyRentalComparable(currency))} icon={<Plus className="h-4 w-4" />}>
-          Agregar aviso
-        </Button>
-      </div>
 
       {comparables.length === 0 ? (
         <div className="rounded-card border border-dashed border-gray-300">
@@ -124,18 +103,6 @@ export function RentalComparables({
           ))}
         </div>
       )}
-
-      <section className={compact ? 'grid grid-cols-1 gap-4' : 'grid grid-cols-1 gap-4 md:grid-cols-3'}>
-        <AreaField
-          label="Cómo lo leemos" className={compact ? undefined : 'md:col-span-2'} rows={3}
-          hint="Tu lectura de los avisos, con tus palabras. Si lo dejás vacío no sale."
-          value={rental.comparables_reading} onChange={(comparables_reading) => onPatchRental({ comparables_reading })}
-        />
-        <TextField
-          label="Fuente" placeholder="Ej.: Zonaprop, diciembre de 2026"
-          value={rental.comparables_source} onChange={(comparables_source) => onPatchRental({ comparables_source })}
-        />
-      </section>
     </div>
   )
 }
@@ -175,6 +142,7 @@ function RentalComparableCard({
     fill('bathrooms', d.bathrooms)
     fill('parking', d.parking)
     fill('details', d.details)
+    fill('image_url', d.image_url)
     if (typeof d.price === 'number' && d.currency && (comparable.price === null || comparable.price === undefined)) {
       patch.price = d.price
       patch.currency = d.currency
@@ -246,10 +214,6 @@ function RentalComparableCard({
           onChange={(e) => { const f = e.target.files?.[0]; if (f) readImage(f); e.target.value = '' }}
         />
       </div>
-      <Text size="xs" tone="muted">
-        <Sparkles className="mr-1 inline h-3 w-3" />
-        También podés pegar una captura con Ctrl+V sobre esta tarjeta. Lo leído sólo completa los campos vacíos.
-      </Text>
       {error && <Alert tone="warning">{error}</Alert>}
 
       <div className={compact ? 'grid grid-cols-1 gap-3 md:grid-cols-2' : 'grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-4'}>

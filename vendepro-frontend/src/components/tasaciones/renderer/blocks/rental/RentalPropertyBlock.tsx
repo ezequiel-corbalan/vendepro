@@ -1,8 +1,7 @@
-import { Check } from 'lucide-react'
 import type { AppraisalContext } from '../../types'
 import { calcWeightedArea, formatArea, formatMoney, formatNumber } from '@/lib/rental-appraisal-math'
 import {
-  BRAND, OutlineCard, ReportPage, SoftCard, plural, splitLines, text, type BlockAttrs,
+  BRAND, CheckItem, OutlineCard, ReportPage, RowsTable, SoftCard, plural, splitLines, text, type BlockAttrs,
 } from './rental-ui'
 
 interface Props { data: { title?: string }; appraisal: AppraisalContext; attrs: BlockAttrs }
@@ -25,9 +24,10 @@ export function RentalPropertyBlock({ data, appraisal, attrs }: Props) {
   const covered = Number(appraisal.covered_area) || 0
   const semi = Number(appraisal.semi_area) || 0
   const total = Number(appraisal.total_area) || 0
-  const uncovered = Math.max(0, total - covered - semi)
+  // Sin los metros cubiertos no se puede saber cuánto es descubierto ni ponderar.
+  const uncovered = covered > 0 ? Math.max(0, total - covered - semi) : 0
   // Con pesos propios de la tasación se recalcula; si no, vale lo guardado.
-  const weighted = w ? calcWeightedArea(covered, semi, total, w) : appraisal.weighted_area
+  const weighted = covered <= 0 ? null : w ? calcWeightedArea(covered, semi, total, w) : appraisal.weighted_area
 
   const m2 = (n: number, weight?: number) =>
     n > 0 ? `${formatArea(n)} m²${weight !== undefined ? ` (al ${pct(weight)})` : ''}` : null
@@ -39,7 +39,7 @@ export function RentalPropertyBlock({ data, appraisal, attrs }: Props) {
     r.bathrooms ? plural(r.bathrooms, 'baño', 'baños') : null,
   ].filter(Boolean).join(', ')
 
-  const rows: Array<{ label: string; value: string | null }> = [
+  const allRows: Array<{ label: string; value: string | null }> = [
     { label: 'Ubicación', value: [text(appraisal.property_address), text(appraisal.neighborhood)].filter(Boolean).join(', ') || null },
     { label: 'Tipología', value: typology || null },
     { label: 'Piso', value: text(r.floor) },
@@ -54,7 +54,8 @@ export function RentalPropertyBlock({ data, appraisal, attrs }: Props) {
     { label: 'Superficie descubierta', value: m2(uncovered, w?.uncovered) },
     { label: 'Superficie total', value: m2(total) },
     { label: 'Superficie ponderada', value: weighted ? `${formatArea(weighted)} m²` : null },
-  ].filter((row) => row.value)
+  ]
+  const rows = allRows.filter((row): row is { label: string; value: string } => !!row.value)
 
   const favor = splitLines(appraisal.swot?.strengths)
   const against = splitLines(appraisal.swot?.weaknesses)
@@ -67,51 +68,34 @@ export function RentalPropertyBlock({ data, appraisal, attrs }: Props) {
       subtitle="Lo que relevamos en la visita y cómo influye en el valor"
       appraisal={appraisal}
     >
-      {rows.length > 0 && (
-        <dl className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          {rows.map((row) => (
-            <div key={row.label} className="rounded-2xl bg-[#f2f2f2] px-5 py-3">
-              <dt className="text-xs text-gray-600">{row.label}</dt>
-              <dd className="mt-0.5 text-sm font-bold text-ink">{row.value}</dd>
-            </div>
-          ))}
-        </dl>
-      )}
+      {rows.length > 0 && <RowsTable rows={rows} />}
 
       {(favor.length > 0 || against.length > 0) && (
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          {favor.length > 0 && (
-            <SoftCard>
-              <h3 className="font-poppins text-base font-bold" style={{ color: BRAND }}>A favor</h3>
-              <ul className="mt-3 flex flex-col gap-2">
-                {favor.map((l) => (
-                  <li key={l} className="flex items-start gap-2 text-sm text-ink">
-                    <Check className="mt-0.5 h-4 w-4 shrink-0" style={{ color: BRAND }} strokeWidth={3} />
-                    <span>{l}</span>
-                  </li>
-                ))}
-              </ul>
-            </SoftCard>
-          )}
-          {against.length > 0 && (
-            <SoftCard>
-              <h3 className="font-poppins text-base font-bold text-ink">A tener en cuenta</h3>
-              <ul className="mt-3 flex flex-col gap-2">
-                {against.map((l) => <li key={l} className="text-sm text-ink">{l}</li>)}
-              </ul>
-            </SoftCard>
-          )}
+        <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
+          {favor.length > 0 && <TraitsCard title="A favor" lines={favor} />}
+          {against.length > 0 && <TraitsCard title="A tener en cuenta" lines={against} />}
         </div>
       )}
 
       {tasks.length > 0 && (
         <OutlineCard>
-          <h3 className="font-poppins text-base font-bold" style={{ color: BRAND }}>Antes de publicar</h3>
-          <ul className="mt-2 flex flex-col gap-1">
-            {tasks.map((t) => <li key={t} className="text-sm text-ink">{t}</li>)}
+          <h3 className="font-poppins text-lg font-semibold" style={{ color: BRAND }}>Antes de publicar</h3>
+          <ul className={`mt-3 grid grid-cols-1 gap-2 ${tasks.length > 2 ? 'sm:grid-cols-2' : ''}`}>
+            {tasks.map((t) => <CheckItem key={t}>{t}</CheckItem>)}
           </ul>
         </OutlineCard>
       )}
     </ReportPage>
+  )
+}
+
+function TraitsCard({ title, lines }: { title: string; lines: string[] }) {
+  return (
+    <SoftCard>
+      <h3 className="font-poppins text-lg font-semibold" style={{ color: BRAND }}>{title}</h3>
+      <ul className="mt-2 flex flex-col gap-1.5">
+        {lines.map((l) => <li key={l} className="text-sm font-medium text-ink sm:text-[0.95rem]">{l}</li>)}
+      </ul>
+    </SoftCard>
   )
 }

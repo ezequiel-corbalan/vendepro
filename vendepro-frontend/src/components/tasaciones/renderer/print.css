@@ -13,6 +13,22 @@
 
 @page { size: A4; margin: 12mm; }
 
+/* ── Informe de alquiler ───────────────────────────────────
+   Cada página ocupa la hoja entera, de borde a borde, con el pie abajo.
+   Es una @page con nombre: el resto de los informes sigue con 12mm. */
+@page rental-report { size: A4; margin: 0; }
+@media print {
+  [data-rental-page] {
+    page: rental-report;
+    display: flex;
+    flex-direction: column;
+    box-sizing: border-box;
+    min-height: 296mm; /* 1mm menos que A4: evita una hoja en blanco por redondeo */
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+}
+
 /* ── Bloques libres: rich_text ─────────────────────────────
    Tailwind preflight resetea listas y énfasis; los reponemos
    dentro del contenido rich-text (web, editor y PDF). */

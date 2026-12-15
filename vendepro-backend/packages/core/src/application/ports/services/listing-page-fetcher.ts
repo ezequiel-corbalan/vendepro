@@ -22,6 +22,8 @@ export interface ListingPageFetchResult {
   text: string
   /** Status HTTP crudo, para logs. `null` si no hubo respuesta. */
   httpStatus: number | null
+  /** Foto de portada del aviso (`og:image`), si la página la declara. */
+  imageUrl?: string | null
 }
 
 export interface ListingPageFetcher {

@@ -1,7 +1,7 @@
 import type { AppraisalContext } from '../../types'
 import { feeAmount, formatMoney, formatNumber } from '@/lib/rental-appraisal-math'
 import {
-  BRAND, HeroCard, OutlineCard, ReportPage, SectionTitle, SoftCard, plural, text, type BlockAttrs,
+  BRAND, CheckItem, HeroCard, OutlineCard, ReportPage, RowsTable, SectionTitle, SoftCard, plural, text, type BlockAttrs,
 } from './rental-ui'
 
 export interface RentalConditionsData {
@@ -51,12 +51,17 @@ export function RentalConditionsBlock({ data, appraisal, attrs }: Props) {
   // El monto en pesos lo activa el asesor en cada tasación; la cuenta la hace el código.
   const feePct = r.fee_pct ?? fee?.pct
   const amount = r.show_fee_amount === true ? feeAmount(appraisal.prices?.suggested, r.term_months, feePct) : null
-  const amountText = amount && r.term_months
-    ? `En ${termLabel(r.term_months)} a ${formatMoney(appraisal.prices?.suggested, currency)} son ${formatMoney(amount, currency)}, sin contar ajustes.`
-    : null
+  const showAmount = !!amount && !!r.term_months
 
   const otherFees = (data.other_fees ?? []).filter((f) => text(f.label) && text(f.pct_text))
-  const rows = (data.contract_rows ?? []).filter((row) => text(row.label) && text(row.value))
+  // El ajuste de esta tasación manda sobre el texto fijo de la plantilla: si no,
+  // la página del valor y la de condiciones podrían decir cosas distintas.
+  const frequency = text(r.adjustment_frequency)
+  const index = text(r.adjustment_index)
+  const adjustment = frequency && index ? `${frequency} por ${index}` : null
+  const rows = (data.contract_rows ?? [])
+    .map((row) => (adjustment && /^ajuste/i.test(row.label ?? '') ? { ...row, value: adjustment } : row))
+    .filter((row) => text(row.label) && text(row.value))
   const docs = (data.required_docs ?? []).filter((d) => text(d))
 
   return (
@@ -68,13 +73,17 @@ export function RentalConditionsBlock({ data, appraisal, attrs }: Props) {
     >
       {fee && (
         <HeroCard>
-          <p className="text-sm font-semibold">{fee.label}</p>
+          <p className="text-base font-medium">{fee.label}</p>
           <div className="mt-2 grid grid-cols-1 gap-3 sm:grid-cols-[auto_1fr] sm:items-center sm:gap-8">
             <p className="font-poppins text-5xl font-bold leading-none sm:text-6xl">{pctLabel(feePct ?? fee.pct)}</p>
-            <p className="text-sm font-semibold">
+            <p className="text-sm font-medium sm:text-base">
               {text(fee.note)}
-              {text(fee.note) && amountText ? ' ' : ''}
-              {amountText}
+              {showAmount && (
+                <span className="block">
+                  En {termLabel(r.term_months!)} a <span className="whitespace-nowrap">{formatMoney(appraisal.prices?.suggested, currency)}</span>
+                  {' '}son <span className="whitespace-nowrap">{formatMoney(amount, currency)}</span>, sin contar ajustes.
+                </span>
+              )}
             </p>
           </div>
         </HeroCard>
@@ -84,7 +93,7 @@ export function RentalConditionsBlock({ data, appraisal, attrs }: Props) {
         <div className={`grid grid-cols-1 gap-4 ${otherFees.length > 1 ? 'sm:grid-cols-2' : ''}`}>
           {otherFees.map((f) => (
             <SoftCard key={f.label}>
-              <p className="text-sm font-bold text-ink">{f.label}</p>
+              <p className="text-sm font-semibold text-ink sm:text-[0.95rem]">{f.label}</p>
               <div className="mt-1 flex items-center gap-4">
                 <p className="shrink-0 font-poppins text-2xl font-bold leading-none" style={{ color: BRAND }}>{f.pct_text}</p>
                 {text(f.note) && <p className="text-xs text-gray-600">{f.note}</p>}
@@ -97,29 +106,17 @@ export function RentalConditionsBlock({ data, appraisal, attrs }: Props) {
       {rows.length > 0 && (
         <>
           <SectionTitle>{text(data.contract_title) ?? 'El contrato que proponemos'}</SectionTitle>
-          <dl className="px-2">
-            {rows.map((row) => (
-              <div key={row.label} className="grid grid-cols-2 gap-4 border-b border-gray-200 py-2 text-sm">
-                <dt className="font-semibold text-ink">{row.label}</dt>
-                <dd className="font-bold text-ink">{row.value}</dd>
-              </div>
-            ))}
-          </dl>
+          <RowsTable rows={rows} />
         </>
       )}
 
       {docs.length > 0 && (
         <OutlineCard>
-          <h3 className="font-poppins text-base font-bold" style={{ color: BRAND }}>
+          <h3 className="font-poppins text-lg font-semibold" style={{ color: BRAND }}>
             {text(data.docs_title) ?? 'Qué necesitamos para empezar'}
           </h3>
           <ul className="mt-3 grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2">
-            {docs.map((d) => (
-              <li key={d} className="flex items-center gap-3 text-sm font-semibold text-ink">
-                <span className="h-4 w-4 shrink-0 rounded border-2" style={{ borderColor: BRAND }} />
-                <span>{d}</span>
-              </li>
-            ))}
+            {docs.map((d) => <CheckItem key={d}>{d}</CheckItem>)}
           </ul>
           {text(data.docs_note) && <p className="mt-4 text-xs text-gray-600">{data.docs_note}</p>}
         </OutlineCard>

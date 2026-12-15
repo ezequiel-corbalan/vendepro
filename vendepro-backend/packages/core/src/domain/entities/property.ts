@@ -53,6 +53,13 @@ export interface PropertyProps {
   report_count?: number
   last_external_report_at?: string | null
   last_report_at?: string | null
+  // Ficha técnica (migración 038): sólo lectura, `save` no la escribe.
+  bathrooms?: number | null
+  covered_m2?: number | null
+  parking_spaces?: number | null
+  antiquity_years?: number | null
+  expenses?: number | null
+  expenses_currency?: string | null
 }
 
 const VALID_PROPERTY_TYPES: PropertyType[] = ['departamento', 'casa', 'ph', 'local', 'terreno', 'oficina']

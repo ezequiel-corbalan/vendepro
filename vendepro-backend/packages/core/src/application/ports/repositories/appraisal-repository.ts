@@ -8,7 +8,7 @@ export interface AppraisalFilters {
 
 export interface AppraisalPublicResult {
   appraisal: Appraisal
-  org: { name: string; logo_url: string | null; brand_color: string | null }
+  org: { name: string; logo_url: string | null; brand_color: string | null; /** Sólo en alquiler. */ brand_accent_color?: string | null }
   /** Datos de contacto del asesor (los suyos, no los del propietario). */
   agent?: { name: string | null; phone: string | null; email: string | null; photo_url: string | null }
 }

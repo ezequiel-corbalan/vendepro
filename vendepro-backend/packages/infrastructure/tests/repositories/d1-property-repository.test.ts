@@ -146,6 +146,7 @@ describe('D1PropertyRepository', () => {
       .run()
 
     const repo = new D1PropertyRepository(env.DB)
+    await env.DB.prepare('UPDATE properties SET bathrooms = 2, covered_m2 = 56, expenses = 210000 WHERE id = ?').bind(propId).run()
     const prop = await repo.findById(propId, orgId)
 
     expect(prop).not.toBeNull()
@@ -153,6 +154,7 @@ describe('D1PropertyRepository', () => {
     expect(obj.id).toBe(propId)
     expect(obj.org_id).toBe(orgId)
     expect(obj.contact_id).toBe(contactId)
+    expect(obj).toMatchObject({ bathrooms: 2, covered_m2: 56, expenses: 210000, parking_spaces: null })
   })
 })
 

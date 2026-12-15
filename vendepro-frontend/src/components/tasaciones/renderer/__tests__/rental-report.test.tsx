@@ -1,3 +1,4 @@
+import { splitCredentials } from '../blocks/rental/NumberedStepsBlock'
 import { describe, it, expect } from 'vitest'
 import { render } from '@testing-library/react'
 import { readFileSync } from 'node:fs'
@@ -117,6 +118,50 @@ describe('informe de alquiler', () => {
     expect(off).not.toContain('$ 946.200')
     const on = report(rental({ rental: { ...MOCK_RENTAL_APPRAISAL.rental, fee_pct: 4.15, show_fee_amount: true } }), blocks).text
     expect(on).toContain('$ 946.200')
+  })
+
+  it('sin textos escritos, los motivos y la lectura salen de los datos', () => {
+    const { why_points, comparables_reading, comparables_source, ...rest } = MOCK_RENTAL_APPRAISAL.rental ?? {}
+    const { text } = report(rental({ rental: rest, contact_name: null }), withData('b-rental-metrics', METRICS))
+    expect(text).toContain('similares en publicación, entre $ 999.000 y $ 1.100.000.')
+    expect(text).toContain('Cómo lo leemos')
+    expect(text).toContain('Propietarios de ')
+    expectNoHoles(text)
+  })
+
+  it('lo que escribe el asesor le gana al texto automático', () => {
+    const { text } = report(rental({ rental: { ...MOCK_RENTAL_APPRAISAL.rental, why_points: [{ title: 'Mi motivo', body: 'Mi texto.' }], comparables_reading: 'Mi lectura.' } }))
+    expect(text).toContain('Mi motivo')
+    expect(text).toContain('Mi lectura.')
+    expect(text).not.toContain('similares en publicación')
+  })
+
+  it('la página de servicios muestra un ícono por servicio y los logos cargados', () => {
+    const { container, text } = report(rental(), withData('b-showcase', { portals_logos: ['https://x.test/logo.png'], portals_text: 'Más portales' }))
+    expect(text).toContain('Dónde la publicamos')
+    expect(container.querySelector('img[src="https://x.test/logo.png"]')).not.toBeNull()
+    expect(container.querySelectorAll('li svg').length).toBeGreaterThanOrEqual(4)
+  })
+
+  it('la leyenda legal de la portada se repite en el cierre', () => {
+    const { text } = report(rental(), withData('b-cover', { legal_text: 'Leyenda legal.' }))
+    expect(text.split('Leyenda legal.').length - 1).toBe(2)
+  })
+
+  it('la matrícula sólo va bajo el nombre de su titular', () => {
+    const lines = ['Ana Pérez · Corredora matriculada N° 123', 'Calle 1, Barrio']
+    expect(splitCredentials(lines, 'Ana Pérez')).toEqual({ credentials: ['Corredora matriculada N° 123'], others: ['Calle 1, Barrio'] })
+    expect(splitCredentials(lines, 'Juan Gómez')).toEqual({ credentials: [], others: lines })
+    expect(splitCredentials(lines, null)).toEqual({ credentials: [], others: lines })
+  })
+
+  it('sin metros cubiertos no publica una ponderada equivocada', () => {
+    const { text } = report(rental({ covered_area: null, semi_area: null, total_area: 62, weighted_area: 15.5 }))
+    expect(text).toContain('62 m²')
+    expect(text).not.toContain('15,5')
+    expect(text).not.toContain('Superficie descubierta')
+    expect(text).not.toContain('Superficie ponderada')
+    expectNoHoles(text)
   })
 
   it('sin valores cargados no publica las páginas de valor ni de estrategia', () => {

@@ -111,6 +111,10 @@ export class ExtractComparableFromUrlUseCase {
 
     // El link lo tenemos con certeza; que el modelo lo "lea" de la página es
     // innecesario y a veces devuelve la URL de otro aviso de la misma pantalla.
-    return { ...fields, zonaprop_url: parsed.toString() }
+    return {
+      ...fields,
+      zonaprop_url: parsed.toString(),
+      ...(input.operation === 'alquiler' && page.imageUrl ? { image_url: page.imageUrl } : {}),
+    }
   }
 }

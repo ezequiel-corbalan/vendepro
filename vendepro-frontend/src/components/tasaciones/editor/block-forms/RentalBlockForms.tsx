@@ -6,6 +6,7 @@ import { useState } from 'react'
 import { BlockField, BlockInput, BlockTextarea } from '../BlockField'
 import { Button } from '@/components/ui/Button'
 import { Checkbox } from '@/components/ui/Choice'
+import ImageUpload from '@/components/landings/ImageUpload'
 
 interface Props { data: any; onPatch: (p: Record<string, unknown>) => void }
 
@@ -68,12 +69,15 @@ function ItemsEditor({
 
 /** Lista de textos, uno por renglón. */
 function LinesField({ label, hint, value, onChange }: { label: string; hint?: string; value: string[]; onChange: (v: string[]) => void }) {
+  // Lo tipeado se muestra tal cual: si se mostrara la lista ya limpia, apretar
+  // Enter no haría nada y no se podría agregar un renglón.
+  const [raw, setRaw] = useState(() => (value ?? []).join('\n'))
   return (
     <BlockField label={label} hint={hint ?? 'Uno por renglón.'}>
       <BlockTextarea
         rows={4}
-        value={(value ?? []).join('\n')}
-        onChange={(e) => onChange(e.target.value.split('\n').map((l) => l.trim()).filter(Boolean))}
+        value={raw}
+        onChange={(e) => { setRaw(e.target.value); onChange(e.target.value.split('\n').map((l) => l.trim()).filter(Boolean)) }}
       />
     </BlockField>
   )
@@ -226,7 +230,7 @@ export function NumberedStepsForm({ data, onPatch }: Props) {
         onChange={(checked) => onPatch({ show_agent_contact: checked })}
         label="Mostrar contacto del asesor"
       />
-      <LinesField label="Datos institucionales" hint="Matrícula, direcciones. Uno por renglón." value={data.lines ?? []} onChange={(lines) => onPatch({ lines })} />
+      <LinesField label="Datos institucionales" hint="Direcciones y matrícula, uno por renglón. La matrícula con el nombre de su titular adelante: “Ana Pérez · Corredora matriculada N° 123”." value={data.lines ?? []} onChange={(lines) => onPatch({ lines })} />
       <TextField label="Llamado a la acción" value={data.cta_text} onChange={(cta_text) => onPatch({ cta_text })} />
     </div>
   )
@@ -254,6 +258,7 @@ export function ShowcaseExtrasForm({ data, onPatch }: Props) {
       <span className="block border-t border-gray-200 pt-3 text-xs font-semibold text-gray-600">Informe de alquiler (opcional)</span>
       <TextField label="Subtítulo" value={data.subtitle} onChange={(subtitle) => onPatch({ subtitle })} />
       <TextField label="Dónde la publicamos" value={data.portals_text} onChange={(portals_text) => onPatch({ portals_text })} />
+      <LogosEditor logos={data.portals_logos ?? []} onChange={(portals_logos) => onPatch({ portals_logos })} />
       <ItemsEditor
         label="Comunidad en redes" max={4} items={data.stats ?? []}
         fields={[{ key: 'value', placeholder: 'Número (ej.: +50.000)' }, { key: 'label', placeholder: 'Qué es' }]}
@@ -266,6 +271,53 @@ export function ShowcaseExtrasForm({ data, onPatch }: Props) {
         onChange={(updates) => onPatch({ updates })}
       />
       <TextField label="Fuente de los datos" value={data.source_note} onChange={(source_note) => onPatch({ source_note })} />
+    </div>
+  )
+}
+
+/** Logos de los portales donde se publica. El último casillero agrega uno nuevo. */
+function LogosEditor({ logos, onChange }: { logos: string[]; onChange: (next: string[]) => void }) {
+  return (
+    <div className="space-y-2">
+      <span className="text-xs uppercase tracking-wide text-gray-600">Logos de portales</span>
+      {logos.map((url, i) => (
+        <div key={url} className="flex items-center justify-between gap-2 rounded border border-gray-200 p-2">
+          <img src={url} alt="" className="h-8 w-auto max-w-[10rem] object-contain" />
+          <Button
+            variant="ghost" size="sm" onClick={() => onChange(logos.filter((_, idx) => idx !== i))}
+            className="p-0 text-xs text-danger hover:opacity-80"
+          >
+            Eliminar
+          </Button>
+        </div>
+      ))}
+      {logos.length < 8 && (
+        <ImageUpload key={logos.length} value="" onChange={(url) => { if (url && !logos.includes(url)) onChange([...logos, url]) }} />
+      )}
+    </div>
+  )
+}
+
+/**
+ * Valores con los que arranca cada tasación hecha con la plantilla. Sólo se
+ * edita en la plantilla: en una tasación ya están en sus propios campos.
+ */
+export function RentalDefaultsForm({ data, onPatch }: Props) {
+  const d = data.defaults ?? {}
+  const set = (patch: Record<string, unknown>) => onPatch({ defaults: { ...d, ...patch } })
+  return (
+    <div className="space-y-3 px-3 pb-3">
+      <span className="block border-t border-gray-200 pt-3 text-xs font-semibold text-gray-600">Se completa solo en cada tasación nueva</span>
+      <TextField label="Índice de ajuste" hint="Ej.: IPC" value={d.adjustment_index} onChange={(v) => set({ adjustment_index: v || undefined })} />
+      <TextField label="Frecuencia del ajuste" hint="Ej.: Trimestral" value={d.adjustment_frequency} onChange={(v) => set({ adjustment_frequency: v || undefined })} />
+      <NumberField label="Plazo (meses)" value={d.term_months} onChange={(term_months) => set({ term_months })} />
+      <NumberField label="Días con el valor de prueba" value={d.trial_days} onChange={(trial_days) => set({ trial_days })} />
+      <NumberField label="Día de revisión" value={d.review_day} onChange={(review_day) => set({ review_day })} />
+      <LinesField label="Antes de publicar" value={d.pre_publication_tasks ?? []} onChange={(pre_publication_tasks) => set({ pre_publication_tasks })} />
+      <Checkbox
+        checked={d.show_fee_amount === true} onChange={(show_fee_amount) => set({ show_fee_amount })}
+        label="Mostrar los honorarios en plata"
+      />
     </div>
   )
 }

@@ -198,7 +198,7 @@ describe('GenerateAppraisalPdfUseCase', () => {
     return d.pdfStorage.put.mock.calls[0][0] as string
   }
 
-  const comparable = { id: 'c1', address: 'Bauness 2065', price: 1050000, covered_area: 44 }
+  const comparable = { id: 'c1', address: 'Calle Falsa 2000', price: 1050000, covered_area: 44 }
 
   it.each([
     ['el precio sugerido', { suggested_price: 950000 }, { suggested_price: 900000 }],

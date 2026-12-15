@@ -12,6 +12,10 @@ import { StepReview } from './steps/StepReview'
 import { RentalPropertyFields, RENTAL_SURFACE_WEIGHTS } from './rental/RentalPropertyFields'
 import { RentalValueFields } from './rental/RentalValueFields'
 import { RentalComparables } from './rental/RentalComparables'
+import { useRentalAutofill } from './rental/use-rental-autofill'
+import { neighborhoodFromBlocks } from '../renderer/blocks/rental/RentalMetricsBlock'
+import { Alert } from '@/components/ui/Alert'
+import type { RentalTextInput } from '@/lib/rental-appraisal-texts'
 import { createAppraisal, updateAppraisal, publishAppraisal, syncTemplate, addComparable, deleteComparable, patchBlockOverride } from '../shared/api'
 import { APPRAISAL_BLOCK_TYPES, type AppraisalBlockType } from '../renderer/types'
 import { useToast } from '@/components/ui/Toast'
@@ -33,7 +37,9 @@ interface Props {
 }
 
 const STEP_LABELS = ['Template', 'Propiedad', 'Bloques', 'FODA + Precios', 'Comparables', 'Revisar']
-const RENTAL_STEP_LABELS = ['Operación', 'Propiedad', 'Bloques', 'Valor y plan', 'Comparables', 'Revisar']
+// En alquiler los avisos van antes que el valor (el valor se decide mirándolos)
+// y los bloques quedan al final: la plantilla ya los trae completos.
+const RENTAL_STEP_LABELS = ['Operación', 'Propiedad', 'Avisos', 'Valor', 'Ajustes', 'Revisar']
 const TOTAL_STEPS = STEP_LABELS.length
 
 export function WizardShell({ initialTemplateId, initialLeadId, existingAppraisalId, existingComparableIds = [], initialData }: Props) {
@@ -49,6 +55,27 @@ export function WizardShell({ initialTemplateId, initialLeadId, existingAppraisa
   const router = useRouter()
   const { toast } = useToast()
   const isRental = state.operation_type === 'alquiler'
+
+  const autofill = useRentalAutofill({
+    enabled: isRental,
+    isEditMode,
+    state,
+    onFill: (fill, overwrite) => dispatch({ type: 'autofill', fill, overwrite }),
+    onPatchOverride: (blockId, patch) => dispatch({ type: 'patch_block_override', blockId, patch }),
+  })
+  const filledFrom = [
+    autofill.sources.property ? 'la propiedad del CRM' : null,
+    autofill.sources.ficha ? 'la ficha del lead' : null,
+  ].filter(Boolean).join(' y ')
+  // Los mismos datos con los que el informe arma sus textos automáticos.
+  const textInput: RentalTextInput = {
+    currency: state.currency, property_address: state.property.address, property_type: state.property.property_type,
+    covered_area: state.property.covered_area, strengths: state.details.strengths, weaknesses: state.details.weaknesses,
+    suggested: state.details.suggested_price, test: state.details.test_price, trial_days: state.rental.trial_days,
+    bathrooms: state.rental.bathrooms, comparables: state.comparables,
+    neighborhood: neighborhoodFromBlocks(autofill.blocks, state.blockOverrides, state.property.neighborhood),
+    date: state.rental.appraisal_date ?? new Date().toISOString(),
+  }
 
   // Lo que una tasación de alquiler manda además de lo común. En venta va
   // vacío: el pedido al backend queda idéntico al de siempre.
@@ -231,19 +258,24 @@ export function WizardShell({ initialTemplateId, initialLeadId, existingAppraisa
             weightsOverride={isRental ? (state.rental.surface_weights ?? RENTAL_SURFACE_WEIGHTS) : undefined}
           >
             {isRental && (
-              <RentalPropertyFields
-                property={state.property}
-                rental={state.rental}
-                contactName={state.contact_name}
-                leadId={state.lead_id}
-                onPatchProperty={(p) => dispatch({ type: 'patch_property', patch: p })}
-                onPatchRental={(patch) => dispatch({ type: 'patch_rental', patch })}
-                onSetContactName={(name) => dispatch({ type: 'set_contact_name', name })}
-              />
+              <>
+                {filledFrom && (
+                  <Alert tone="success">{`Completamos lo que ya estaba en ${filledFrom}. Revisalo y seguí.`}</Alert>
+                )}
+                <RentalPropertyFields
+                  address={state.property.address}
+                  rental={state.rental}
+                  contactName={state.contact_name}
+                  onPatchRental={(patch) => dispatch({ type: 'patch_rental', patch })}
+                  onSetContactName={(name) => dispatch({ type: 'set_contact_name', name })}
+                  coverUrl={autofill.coverUrl}
+                  onSetCover={autofill.setCover}
+                />
+              </>
             )}
           </StepProperty>
         )}
-        {state.step === 3 && (
+        {state.step === (isRental ? 5 : 3) && (
           <StepVariableBlocks
             templateId={state.template_id}
             overrides={state.blockOverrides}
@@ -264,24 +296,23 @@ export function WizardShell({ initialTemplateId, initialLeadId, existingAppraisa
             details={state.details}
             rental={state.rental}
             currency={state.currency}
+            textInput={textInput}
             onPatchDetails={(p) => dispatch({ type: 'patch_details', patch: p })}
             onPatchRental={(patch) => dispatch({ type: 'patch_rental', patch })}
             onSetCurrency={(currency) => dispatch({ type: 'set_currency', currency })}
           />
         )}
-        {state.step === 5 && isRental && (
+        {state.step === 3 && isRental && (
           <RentalComparables
             comparables={state.comparables}
             currency={state.currency}
             recommendedPrice={state.details.suggested_price}
             testPrice={state.details.test_price}
             coveredArea={state.property.covered_area}
-            rental={state.rental}
             onAdd={(c) => dispatch({ type: 'add_comparable', comparable: c })}
             onPatch={(i, patch) => dispatch({ type: 'patch_comparable', index: i, patch })}
             onRemove={(i) => dispatch({ type: 'remove_comparable', index: i })}
             onMove={(i, delta) => dispatch({ type: 'move_comparable', index: i, delta })}
-            onPatchRental={(patch) => dispatch({ type: 'patch_rental', patch })}
           />
         )}
         {state.step === 4 && !isRental && (

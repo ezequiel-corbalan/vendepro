@@ -15,7 +15,7 @@ import { CtaWhatsappForm } from './block-forms/CtaWhatsappForm'
 import { AgentContactCardForm } from './block-forms/AgentContactCardForm'
 import { CoverForm } from './block-forms/CoverForm'
 import {
-  RentalValueForm, RentalStrategyForm, RentalMetricsForm, RentalConditionsForm,
+  RentalValueForm, RentalStrategyForm, RentalMetricsForm, RentalConditionsForm, RentalDefaultsForm,
   NumberedStepsForm, ShowcaseExtrasForm,
 } from './block-forms/RentalBlockForms'
 
@@ -50,7 +50,7 @@ export function BlockForm({ block, override, onPatch, context, compact }: Props)
           case 'rental_value': return <RentalValueForm {...props} />
           case 'rental_strategy': return <RentalStrategyForm {...props} />
           case 'rental_metrics': return <RentalMetricsForm {...props} />
-          case 'rental_conditions': return <RentalConditionsForm {...props} />
+          case 'rental_conditions': return <><RentalConditionsForm {...props} />{context === 'template' && <RentalDefaultsForm {...props} />}</>
           case 'numbered_steps': return <NumberedStepsForm {...props} />
           case 'market_stats': return <MarketStatsForm {...props} />
           case 'funnel_chart': return <FunnelChartForm {...props} />

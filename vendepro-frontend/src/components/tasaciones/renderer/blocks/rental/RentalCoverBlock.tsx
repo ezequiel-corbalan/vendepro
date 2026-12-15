@@ -1,5 +1,6 @@
 import type { AppraisalContext } from '../../types'
 import { formatArea } from '@/lib/rental-appraisal-math'
+import { autoContactName } from '@/lib/rental-appraisal-texts'
 import { ACCENT, BRAND, addressWithUnit, formatDate, plural, text, type BlockAttrs } from './rental-ui'
 
 interface Data {
@@ -23,8 +24,9 @@ export function RentalCoverBlock({ data, appraisal, attrs }: Props) {
 
   const date = formatDate(r.appraisal_date) ?? formatDate(appraisal.created_at)
   const agent = appraisal.agent
+  const contactName = text(appraisal.contact_name) ?? autoContactName(appraisal.property_address)
   const infoCards = [
-    text(appraisal.contact_name) ? { label: 'Preparada para', lines: [text(appraisal.contact_name)!] } : null,
+    contactName ? { label: 'Preparada para', lines: [contactName] } : null,
     text(agent?.name) ? { label: 'Contacto', lines: [agent!.name, text(agent!.phone)].filter(Boolean) as string[] } : null,
     date ? { label: 'Fecha', lines: [date] } : null,
   ].filter(Boolean) as Array<{ label: string; lines: string[] }>
@@ -33,33 +35,33 @@ export function RentalCoverBlock({ data, appraisal, attrs }: Props) {
   const legal = text(data.legal_text)
 
   return (
-    <section {...attrs} className="bg-white">
-      <div className="mx-auto max-w-3xl">
+    <section {...attrs} data-rental-page="true" className="bg-white">
+      <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col print:max-w-none">
         {data.cover_image_url ? (
           <img src={data.cover_image_url} alt="" className="aspect-[4/3] w-full object-cover sm:aspect-[16/10]" />
         ) : (
           <div
-            className="aspect-[16/7] w-full"
+            className="aspect-[16/7] w-full print:aspect-[16/10]"
             style={{ backgroundImage: `linear-gradient(180deg, ${BRAND} 0%, ${ACCENT} 100%)` }}
           />
         )}
 
-        <div className="relative z-10 -mt-8 flex flex-col gap-4 px-4 pb-8 sm:px-8">
-          <div className="rounded-3xl px-6 py-7 text-white sm:px-8" style={{ backgroundColor: BRAND }}>
-            <h1 className="font-poppins text-3xl font-bold leading-tight sm:text-4xl">
+        <div className="relative z-10 -mt-8 flex flex-col gap-5 px-4 pb-8 sm:px-12 print:gap-9">
+          <div className="rounded-[28px] px-6 py-8 text-white sm:px-10 sm:py-10" style={{ backgroundColor: BRAND }}>
+            <h1 className="font-poppins text-3xl font-bold leading-tight sm:text-5xl">
               {text(data.title) ?? 'Tasación de alquiler'}
             </h1>
-            <p className="mt-3 text-lg font-semibold sm:text-xl">{addressWithUnit(appraisal)}</p>
-            {facts.length > 0 && <p className="mt-1 text-sm opacity-95">{facts.join(' · ')}</p>}
-            {text(data.subtitle) && <p className="mt-5 text-sm opacity-95">{data.subtitle}</p>}
+            <p className="mt-5 text-lg font-medium sm:text-2xl">{addressWithUnit(appraisal)}</p>
+            {facts.length > 0 && <p className="mt-2 text-sm sm:text-base">{facts.join(' · ')}</p>}
+            {text(data.subtitle) && <p className="mt-7 text-sm sm:text-base">{data.subtitle}</p>}
           </div>
 
           {infoCards.length > 0 && (
-            <dl className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <dl className="grid grid-cols-1 gap-3 sm:grid-cols-3 sm:gap-6">
               {infoCards.map((c) => (
-                <div key={c.label} className="rounded-3xl bg-[#f2f2f2] px-5 py-4">
-                  <dt className="text-xs text-gray-600">{c.label}</dt>
-                  <dd className="mt-1 text-sm font-bold text-ink">
+                <div key={c.label} className="rounded-[24px] bg-[#f4f4f4] px-5 py-5">
+                  <dt className="text-sm text-gray-600">{c.label}</dt>
+                  <dd className="mt-1 text-sm font-semibold text-ink sm:text-[0.95rem]">
                     {c.lines.map((l) => <span key={l} className="block">{l}</span>)}
                   </dd>
                 </div>
@@ -69,8 +71,8 @@ export function RentalCoverBlock({ data, appraisal, attrs }: Props) {
         </div>
 
         {(logo || legal) && (
-          <footer className="flex items-center justify-center gap-5 bg-[#f2f2f2] px-6 py-6">
-            {logo && <img src={logo} alt={appraisal.org?.name ?? ''} className="h-14 w-auto shrink-0 object-contain" />}
+          <footer className="mt-auto flex items-center justify-center gap-8 bg-[#ebebeb] px-6 py-7">
+            {logo && <img src={logo} alt={appraisal.org?.name ?? ''} className="h-24 w-auto shrink-0 object-contain" />}
             {legal && <p className="max-w-md text-[11px] leading-snug text-gray-600">{legal}</p>}
           </footer>
         )}

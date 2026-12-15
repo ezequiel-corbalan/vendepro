@@ -1,7 +1,8 @@
 import { describe, it, expect, vi } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import { wizardReducer, initialState } from '../use-wizard-form'
-import { RentalComparables, emptyRentalComparable } from '../rental/RentalComparables'
+import { RentalComparables } from '../rental/RentalComparables'
+import { emptyRentalComparable } from '../rental/rental-comparable-row'
 
 vi.mock('@/lib/api', () => ({ apiFetch: vi.fn() }))
 
@@ -36,8 +37,8 @@ const row = (price: number, covered: number, currency: 'ARS' | 'USD' = 'ARS') =>
   ({ ...emptyRentalComparable(currency), price, covered_area: covered })
 const noop = () => {}
 const base = {
-  currency: 'ARS' as const, recommendedPrice: 950000, testPrice: 1050000, coveredArea: 43.5, rental: {},
-  onAdd: noop, onPatch: noop, onRemove: noop, onMove: noop, onPatchRental: noop,
+  currency: 'ARS' as const, recommendedPrice: 950000, testPrice: 1050000, coveredArea: 43.5,
+  onAdd: noop, onPatch: noop, onRemove: noop, onMove: noop,
 }
 
 describe('wizard · comparables de alquiler', () => {
@@ -51,14 +52,14 @@ describe('wizard · comparables de alquiler', () => {
 
   it('con 2 avisos avisa que falta uno y no inventa promedio', () => {
     render(<RentalComparables {...base} comparables={[row(999000, 40), row(1050000, 44)]} />)
-    expect(screen.getByText('Sin promedio')).toBeInTheDocument()
-    expect(screen.getByText('Sin comparación')).toBeInTheDocument()
+    expect(screen.queryByText(/^Promedio de/)).toBeNull()
+    expect(screen.queryByText('Recomendado contra el mercado')).toBeNull()
     expect(screen.getByText(/Falta 1\./)).toBeInTheDocument()
   })
 
   it('un aviso en dólares no entra en las cuentas en pesos', () => {
     render(<RentalComparables {...base} comparables={[row(999000, 40), row(1050000, 44), row(800, 48, 'USD')]} />)
     expect(screen.getByText('Otra moneda: no entra en las cuentas')).toBeInTheDocument()
-    expect(screen.getByText('Sin promedio')).toBeInTheDocument()
+    expect(screen.queryByText(/^Promedio de/)).toBeNull()
   })
 })

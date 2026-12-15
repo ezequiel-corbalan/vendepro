@@ -23,7 +23,7 @@ const R2_TTL_DAYS = 30
  * cambia el renderer (bloques, estilos de impresión), subir este número para
  * que los PDF cacheados con el diseño anterior dejen de servirse.
  */
-export const PDF_RENDER_VERSION = 2
+export const PDF_RENDER_VERSION = 3
 
 /**
  * Campos de la tasación que NO se imprimen y cambian solos (autosave, envío,

@@ -27,6 +27,8 @@ import { useToast } from '@/components/ui/Toast'
 import { BlockField, BlockInput, BlockTextarea } from './BlockField'
 import { useConfirm } from '@/components/ui/useConfirm'
 import { RentalPropertyFields, RENTAL_SURFACE_WEIGHTS } from '../wizard/rental/RentalPropertyFields'
+import { neighborhoodFromBlocks } from '../renderer/blocks/rental/RentalMetricsBlock'
+import { textInputFromContext } from '@/lib/rental-appraisal-texts'
 import { RentalValueFields } from '../wizard/rental/RentalValueFields'
 import { RentalComparables } from '../wizard/rental/RentalComparables'
 
@@ -131,7 +133,7 @@ export function EditorShell({ initial, snapshot, context }: Props) {
             address: a.property_address ?? null,
             neighborhood: a.neighborhood ?? null,
             property_type: a.property_type ?? null,
-            weighted_area: computedWeighted ?? a.weighted_area ?? null,
+            weighted_area: missingCovered ? null : computedWeighted ?? a.weighted_area ?? null,
             covered_area: a.covered_area ?? null,
             total_area: a.total_area ?? null,
           },
@@ -249,7 +251,9 @@ export function EditorShell({ initial, snapshot, context }: Props) {
     })
   }
 
-  const computedWeighted = calcWeightedArea(
+  // En alquiler, sin metros cubiertos no hay ponderada (ver StepProperty).
+  const missingCovered = isRental && !state.appraisal.covered_area
+  const computedWeighted = missingCovered ? null : calcWeightedArea(
     state.appraisal.covered_area,
     state.appraisal.semi_area,
     state.appraisal.total_area,
@@ -257,10 +261,10 @@ export function EditorShell({ initial, snapshot, context }: Props) {
   )
 
   useEffect(() => {
-    if (computedWeighted !== null && computedWeighted !== state.appraisal.weighted_area) {
+    if ((computedWeighted !== null || missingCovered) && computedWeighted !== (state.appraisal.weighted_area ?? null)) {
       dispatch({ type: 'patch_appraisal', patch: { weighted_area: computedWeighted } })
     }
-  }, [computedWeighted])
+  }, [computedWeighted, missingCovered])
 
   const onConsume = useCallback((saved: { appraisal: Record<string, unknown>; overrides: Record<string, Record<string, unknown>> }) => dispatch({ type: 'consume', saved }), [dispatch])
   const { status, errorMsg, lastSavedAt, retry } = useAutosave({
@@ -415,11 +419,9 @@ export function EditorShell({ initial, snapshot, context }: Props) {
             <div className="mt-6 space-y-8">
               <RentalPropertyFields
                 compact
-                property={{ address: state.appraisal.property_address ?? '' }}
+                address={state.appraisal.property_address ?? ''}
                 rental={rental}
                 contactName={state.appraisal.contact_name ?? null}
-                leadId={null}
-                onPatchProperty={() => { /* los metros se editan arriba */ }}
                 onPatchRental={patchRental}
                 onSetContactName={(name) => dispatch({ type: 'patch_appraisal', patch: { contact_name: name } })}
               />
@@ -428,6 +430,7 @@ export function EditorShell({ initial, snapshot, context }: Props) {
                 details={state.appraisal}
                 rental={rental}
                 currency={rentalCurrency}
+                textInput={textInputFromContext(ctx, neighborhoodFromBlocks(state.snapshot, state.overrides, ctx.neighborhood))}
                 onPatchDetails={(patch) => dispatch({ type: 'patch_appraisal', patch })}
                 onPatchRental={patchRental}
               />
@@ -439,12 +442,10 @@ export function EditorShell({ initial, snapshot, context }: Props) {
                 recommendedPrice={state.appraisal.suggested_price}
                 testPrice={state.appraisal.test_price}
                 coveredArea={state.appraisal.covered_area}
-                rental={rental}
                 onAdd={(c) => handleAddComparable(c)}
                 onPatch={(i, patch) => { const id = comparables[i]?.id; if (id) handlePatchComparable(id, patch as Partial<ComparableData>) }}
                 onRemove={(i) => { const id = comparables[i]?.id; if (id) handleRemoveComparable(id) }}
                 onMove={(i, delta) => handleMoveComparable(i, delta)}
-                onPatchRental={patchRental}
               />
             </div>
           )}
