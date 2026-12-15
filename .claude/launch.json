@@ -4,9 +4,29 @@
     {
       "name": "frontend-dev",
       "runtimeExecutable": "npm",
-      "runtimeArgs": ["run", "dev"],
+      "runtimeArgs": [
+        "run",
+        "dev"
+      ],
       "cwd": "vendepro-frontend",
       "port": 3001,
+      "autoPort": false
+    },
+    {
+      "name": "api-public-local",
+      "runtimeExecutable": "npx",
+      "runtimeArgs": [
+        "wrangler",
+        "dev",
+        "--port",
+        "8708",
+        "--inspector-port",
+        "9238",
+        "--persist-to",
+        "../../../.wrangler-local-state"
+      ],
+      "cwd": "vendepro-backend/packages/api-public",
+      "port": 8708,
       "autoPort": false
     }
   ]

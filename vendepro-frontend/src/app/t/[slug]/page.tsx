@@ -17,6 +17,7 @@ function parseJson<T>(v: unknown): T | null {
 
 function buildAppraisalContext(data: any): AppraisalContext {
   const a = data.appraisal
+  const isRental = a.operation_type === 'alquiler'
 
   // NOTE: The backend /public/appraisal/:slug endpoint currently returns a
   // flat appraisal row without a full JOIN to users (agent) or the full
@@ -51,7 +52,21 @@ function buildAppraisalContext(data: any): AppraisalContext {
       usd_per_m2: a.usd_per_m2 ?? null,
     },
     comparables: a.comparables ?? [],
-    agent: data.agent ?? null,
+    operation_type: isRental ? 'alquiler' : 'venta',
+    currency: a.currency === 'ARS' ? 'ARS' : 'USD',
+    rental: isRental ? (a.rental ?? null) : null,
+    contact_name: a.contact_name ?? null,
+    created_at: a.created_at ?? null,
+    // El asesor sólo entra al informe de alquiler (portada y cierre). En venta
+    // se deja como estaba (sin asesor) para que el informe no cambie.
+    agent: isRental && data.agent?.name
+      ? {
+          name: data.agent.name,
+          phone: data.agent.phone ?? null,
+          email: data.agent.email ?? null,
+          avatar_url: data.agent.photo_url ?? null,
+        }
+      : null,
     org: data.org ?? data.branding ?? null,
   }
 }
@@ -66,7 +81,7 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
     if (!appraisal) return { title: 'Informe de tasación', robots: { index: false } }
     const org = data.org || data.branding || { name: 'Inmobiliaria' }
     return {
-      title: `Tasación — ${appraisal.property_address}`,
+      title: `${appraisal.operation_type === 'alquiler' ? 'Tasación de alquiler' : 'Tasación'} — ${appraisal.property_address}`,
       description: `Informe de tasación profesional para ${appraisal.property_address}. Preparado por ${org.name}.`,
       robots: { index: false, follow: false },
     }

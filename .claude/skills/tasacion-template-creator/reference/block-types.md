@@ -144,3 +144,25 @@ Todos opcionales. En sistema suele ir solo `title` (el resto lo completa la tasa
 "data": { "name": "...", "avatar_url": "https://...", "phone": "...", "email": "a@b.com", "whatsapp_link": "https://wa.me/..." }
 ```
 `name` req (≤120). `email` debe ser email válido o `""`. Resto opcional.
+
+## Bloques del informe de alquiler (plantillas con `operation_type = 'alquiler'`)
+
+La plantilla de referencia es `sys-appraisal-alquiler-v1` (migración 067). En una tasación
+de alquiler, `cover`, `property_data`, `comparables_list` y `services_grid` se dibujan con su
+variante de alquiler (pesos, sin precio de cierre); no hace falta marcar nada en el bloque.
+
+| Tipo | binding_mode habitual | Qué muestra | Cuándo NO se publica |
+|---|---|---|---|
+| `rental_value` | `tasacion` | Valor recomendado y de prueba, "por qué este valor", comparación con el mercado | Sin valor recomendado |
+| `rental_strategy` | `tasacion` | Etapas con fechas, señales (`signals[{when, means, action}]`), costo del mes vacío | Sin valor recomendado |
+| `rental_metrics` | `org-static` | Métricas de reserva de la inmobiliaria (`base_count`, `median_days`, `pct_within_30`, `neighborhood`, `buckets`) | Menos de 10 casos |
+| `rental_conditions` | `default-override` | Honorarios (`main_fee`, `other_fees`), contrato (`contract_rows`), documentación (`required_docs`) | Sin contenido |
+| `numbered_steps` | `org-static` | Tarjetas, pasos numerados, frase destacada, números de respaldo, contacto del asesor | Sin contenido |
+
+Reglas:
+- Una plantilla de SISTEMA no lleva cifras ni datos de ninguna inmobiliaria: honorarios,
+  métricas y comunidad van vacíos y cada organización los carga en su copia.
+- Las cuentas ($/m², promedio, diferencia, honorarios, mes vacío) las hace el código
+  (`rental-appraisal-math`); la plantilla sólo trae textos.
+- El `INSERT` de una plantilla de alquiler agrega la columna `operation_type` al final
+  (ver migración 067).

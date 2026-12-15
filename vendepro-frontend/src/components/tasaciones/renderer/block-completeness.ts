@@ -17,6 +17,9 @@
 // ============================================================
 
 import type { AppraisalContext, TemplateBlock } from './types'
+import { hasRentalMetrics } from './blocks/rental/RentalMetricsBlock'
+import { hasRentalConditions } from './blocks/rental/RentalConditionsBlock'
+import { hasNumberedStepsContent } from './blocks/rental/NumberedStepsBlock'
 
 export interface BlockCompleteness {
   complete: boolean
@@ -63,6 +66,21 @@ export function getBlockCompleteness(
       const count = (appraisal.comparables ?? []).filter(c => (c.kind ?? 'publicacion') === kind).length
       return count > 0 ? ok : missing(kind === 'venta' ? 'al menos una propiedad vendida en la zona' : 'al menos una propiedad comparable')
     }
+
+    // ── Alquiler ──
+    case 'rental_value':
+    case 'rental_strategy':
+      return hasPositiveNum(appraisal.prices?.suggested) ? ok : missing('el valor de publicación recomendado')
+
+    case 'rental_metrics':
+      // Sin métricas (o con menos de 10 casos) la página no sale.
+      return hasRentalMetrics(block.data as any) ? ok : missing('las métricas de alquiler (mínimo 10 casos)')
+
+    case 'rental_conditions':
+      return hasRentalConditions(block.data as any) ? ok : missing('los honorarios o las condiciones del contrato')
+
+    case 'numbered_steps':
+      return hasNumberedStepsContent(block.data as any) ? ok : missing('al menos un paso')
 
     case 'heading':
       return hasText((block.data as { text?: unknown }).text) ? ok : missing('el texto del título')

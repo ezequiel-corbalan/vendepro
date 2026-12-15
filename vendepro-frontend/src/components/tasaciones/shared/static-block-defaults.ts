@@ -32,6 +32,9 @@ export const STATIC_BLOCK_TYPES: AppraisalBlockType[] = [
   'funnel_chart',
   'methodology',
   'notary_charts',
+  'rental_metrics',
+  'rental_conditions',
+  'numbered_steps',
 ]
 
 const KEY_PREFIX = 'custom.block_defaults.'

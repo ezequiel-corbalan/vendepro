@@ -25,6 +25,15 @@ import { GalleryBlock } from './blocks/GalleryBlock'
 import { DividerBlock } from './blocks/DividerBlock'
 import { CalloutBlock } from './blocks/CalloutBlock'
 import { ButtonLinkBlock } from './blocks/ButtonLinkBlock'
+import { RentalCoverBlock } from './blocks/rental/RentalCoverBlock'
+import { RentalValueBlock } from './blocks/rental/RentalValueBlock'
+import { RentalPropertyBlock } from './blocks/rental/RentalPropertyBlock'
+import { RentalComparablesBlock } from './blocks/rental/RentalComparablesBlock'
+import { RentalStrategyBlock } from './blocks/rental/RentalStrategyBlock'
+import { RentalMetricsBlock } from './blocks/rental/RentalMetricsBlock'
+import { RentalShowcaseBlock } from './blocks/rental/RentalShowcaseBlock'
+import { RentalConditionsBlock } from './blocks/rental/RentalConditionsBlock'
+import { NumberedStepsBlock } from './blocks/rental/NumberedStepsBlock'
 
 interface Props {
   block: HydratedBlock
@@ -42,8 +51,45 @@ export function BlockRenderer({ block, mode, appraisal }: Props) {
   const data = block.resolved_data
   const backgroundColor = (data as { background_color?: string | null }).background_color || undefined
 
+  // En una tasación de ALQUILER, cuatro bloques compartidos con venta se
+  // dibujan con la composición del informe de alquiler. En venta no cambia nada.
+  const isRental = appraisal.operation_type === 'alquiler'
+
   let content: React.ReactNode
+  switch (isRental ? `rental:${block.type}` : block.type) {
+    case 'rental:cover':
+      content = <RentalCoverBlock data={data as any} appraisal={appraisal} attrs={attrs} />
+      break
+    case 'rental:property_data':
+      content = <RentalPropertyBlock data={data as any} appraisal={appraisal} attrs={attrs} />
+      break
+    case 'rental:comparables_list':
+      content = <RentalComparablesBlock data={data as any} appraisal={appraisal} attrs={attrs} />
+      break
+    case 'rental:services_grid':
+      content = <RentalShowcaseBlock data={data as any} appraisal={appraisal} attrs={attrs} />
+      break
+    default:
+      content = undefined
+  }
+  if (content !== undefined) return content
+
   switch (block.type) {
+    case 'rental_value':
+      content = <RentalValueBlock data={data as any} appraisal={appraisal} attrs={attrs} />
+      break
+    case 'rental_strategy':
+      content = <RentalStrategyBlock data={data as any} appraisal={appraisal} attrs={attrs} />
+      break
+    case 'rental_metrics':
+      content = <RentalMetricsBlock data={data as any} appraisal={appraisal} attrs={attrs} />
+      break
+    case 'rental_conditions':
+      content = <RentalConditionsBlock data={data as any} appraisal={appraisal} attrs={attrs} />
+      break
+    case 'numbered_steps':
+      content = <NumberedStepsBlock data={data as any} appraisal={appraisal} attrs={attrs} />
+      break
     case 'cover':
       content = <CoverBlock data={data as any} appraisal={appraisal} {...attrs} />
       break

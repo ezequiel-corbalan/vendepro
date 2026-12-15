@@ -14,6 +14,10 @@ import { ExtraMediaForm } from './block-forms/ExtraMediaForm'
 import { CtaWhatsappForm } from './block-forms/CtaWhatsappForm'
 import { AgentContactCardForm } from './block-forms/AgentContactCardForm'
 import { CoverForm } from './block-forms/CoverForm'
+import {
+  RentalValueForm, RentalStrategyForm, RentalMetricsForm, RentalConditionsForm,
+  NumberedStepsForm, ShowcaseExtrasForm,
+} from './block-forms/RentalBlockForms'
 
 interface Props {
   block: TemplateBlock
@@ -42,7 +46,12 @@ export function BlockForm({ block, override, onPatch, context, compact }: Props)
         switch (block.type) {
           case 'cover': return <CoverForm {...props} />
           case 'proposal_commercial': return <ProposalCommercialForm {...props} />
-          case 'services_grid': return <ServicesGridForm {...props} />
+          case 'services_grid': return <><ServicesGridForm {...props} /><ShowcaseExtrasForm {...props} /></>
+          case 'rental_value': return <RentalValueForm {...props} />
+          case 'rental_strategy': return <RentalStrategyForm {...props} />
+          case 'rental_metrics': return <RentalMetricsForm {...props} />
+          case 'rental_conditions': return <RentalConditionsForm {...props} />
+          case 'numbered_steps': return <NumberedStepsForm {...props} />
           case 'market_stats': return <MarketStatsForm {...props} />
           case 'funnel_chart': return <FunnelChartForm {...props} />
           case 'methodology': return <MethodologyForm {...props} />

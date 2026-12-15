@@ -58,6 +58,26 @@ export const BLOCK_CATALOG: Record<AppraisalBlockType, BlockMeta> = {
     label: 'Condiciones de trabajo',
     description: 'Honorarios, exclusividad y plazos del contrato.',
   },
+  rental_value: {
+    label: 'Valor de alquiler',
+    description: 'Valor recomendado, de prueba y por qué (alquiler).',
+  },
+  rental_strategy: {
+    label: 'Estrategia de precio',
+    description: 'Plan por etapas y costo de un mes vacío (alquiler).',
+  },
+  rental_metrics: {
+    label: 'Métricas de alquiler',
+    description: 'Tiempos de reserva de la inmobiliaria, con fecha de corte.',
+  },
+  rental_conditions: {
+    label: 'Condiciones de alquiler',
+    description: 'Honorarios, contrato propuesto y documentación.',
+  },
+  numbered_steps: {
+    label: 'Pasos numerados',
+    description: 'Tarjetas, pasos, respaldo y contacto.',
+  },
   video_gallery: {
     label: 'Videos',
     description: 'Galería de videos (solo en versión web).',

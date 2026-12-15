@@ -1,5 +1,5 @@
 'use client'
-import { BlockField, BlockInput } from '../BlockField'
+import { BlockField, BlockInput, BlockTextarea } from '../BlockField'
 import ImageUpload from '@/components/landings/ImageUpload'
 
 interface Props { data: any; onPatch: (p: Record<string, unknown>) => void }
@@ -29,6 +29,9 @@ export function CoverForm({ data, onPatch }: Props) {
           allowPropertyPicker
         />
       </div>
+      <BlockField label="Leyenda legal" hint="Matrícula y colegio. Se muestra al pie de la portada del informe de alquiler.">
+        <BlockTextarea rows={2} value={data.legal_text ?? ''} onChange={e => onPatch({ legal_text: e.target.value })} />
+      </BlockField>
     </div>
   )
 }

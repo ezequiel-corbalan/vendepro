@@ -30,3 +30,9 @@
   color: #94a3b8; /* slate-400 */
   pointer-events: none;
 }
+
+/* El resto de la última hoja mostraba el fondo gris de la app debajo del
+   informe. En papel el fondo es siempre blanco. */
+@media print {
+  html, body { background: #fff !important; }
+}

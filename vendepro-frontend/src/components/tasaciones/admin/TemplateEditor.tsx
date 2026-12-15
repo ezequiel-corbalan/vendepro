@@ -10,7 +10,7 @@ import { getTemplate, updateTemplate, duplicateTemplate } from '../shared/api'
 import { apiFetch } from '@/lib/api'
 import { TemplateRenderer } from '../renderer/TemplateRenderer'
 import { BlockAdminForm } from './BlockAdminForm'
-import { MOCK_APPRAISAL } from './MOCK_APPRAISAL'
+import { MOCK_APPRAISAL, MOCK_RENTAL_APPRAISAL } from './MOCK_APPRAISAL'
 import type { TemplateBlock, AppraisalBlockType } from '../renderer/types'
 import { APPRAISAL_BLOCK_TYPES, WEB_ONLY_TYPES } from '../renderer/types'
 import { getBlockMeta } from '../renderer/block-catalog'
@@ -150,6 +150,8 @@ export function TemplateEditor({ templateId }: { templateId: string }) {
   if (!template) return <div className="p-12 text-center text-gray-400">Cargando template...</div>
 
   const isSystem = !!template.is_system
+  // La vista previa usa datos de ejemplo de la misma operación que la plantilla.
+  const mock = template.operation_type === 'alquiler' ? MOCK_RENTAL_APPRAISAL : MOCK_APPRAISAL
 
   return (
     <div className="min-h-screen bg-gray-50">
@@ -251,7 +253,7 @@ export function TemplateEditor({ templateId }: { templateId: string }) {
           <div className="sticky top-16 h-[calc(100vh-4rem)] overflow-y-auto">
             <TemplateRenderer
               snapshot={blocks}
-              appraisal={orgBrand ? { ...MOCK_APPRAISAL, org: { ...MOCK_APPRAISAL.org, ...orgBrand } as any } : MOCK_APPRAISAL}
+              appraisal={orgBrand ? { ...mock, org: { ...mock.org, ...orgBrand } as any } : mock}
               mode="web"
               editing
             />

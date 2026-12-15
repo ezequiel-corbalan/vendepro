@@ -8,6 +8,9 @@ export const STRUCTURAL_BLOCK_TYPES = [
   'funnel_chart',
   'methodology',
   'notary_charts',
+  // Alquiler: contenido fijo de la inmobiliaria.
+  'rental_metrics',
+  'numbered_steps',
 ] as const
 
 export const DYNAMIC_BLOCK_TYPES = [
@@ -17,6 +20,10 @@ export const DYNAMIC_BLOCK_TYPES = [
   'comparables_list',
   'price_projection',
   'work_conditions',
+  // Alquiler: se completan con los datos de la tasación.
+  'rental_value',
+  'rental_strategy',
+  'rental_conditions',
 ] as const
 
 export const WEB_ONLY_BLOCK_TYPES = [
