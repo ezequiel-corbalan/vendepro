@@ -181,4 +181,64 @@ describe('GenerateAppraisalPdfUseCase', () => {
 
     expect(firstKey).not.toBe(secondKey)
   })
+
+  // ── El hash cubre todo lo que se imprime ─────────────────────
+  // Regresión: antes sólo entraban snapshot/overrides/variables, así que
+  // corregir un precio y volver a generar devolvía el PDF anterior.
+
+  /** Genera el PDF con la tasación dada y devuelve la key de R2 (lleva el hash). */
+  async function keyFor(appraisal: any, setup?: (d: ReturnType<typeof makeDeps>) => void) {
+    const d = makeDeps()
+    d.pdfRepo.findCachedByHash.mockResolvedValue(null)
+    d.pdfRepo.countByOrgSince.mockResolvedValue(1)
+    d.browserRendering.renderPdf.mockResolvedValue(new Uint8Array([9]))
+    d.appraisalRepo.findById.mockResolvedValue(appraisal)
+    setup?.(d)
+    await new GenerateAppraisalPdfUseCase(d as any).execute({ appraisalId: 'a1', orgId: 'o1', userId: 'u1' })
+    return d.pdfStorage.put.mock.calls[0][0] as string
+  }
+
+  const comparable = { id: 'c1', address: 'Bauness 2065', price: 1050000, covered_area: 44 }
+
+  it.each([
+    ['el precio sugerido', { suggested_price: 950000 }, { suggested_price: 900000 }],
+    ['el precio de prueba', { test_price: 1050000 }, { test_price: 1000000 }],
+    ['la superficie cubierta', { covered_area: 43.5 }, { covered_area: 45 }],
+    ['la dirección', { property_address: 'Mistral 3224' }, { property_address: 'Mistral 3226' }],
+    ['un texto del FODA', { strengths: 'Dos baños' }, { strengths: 'Dos baños y balcón' }],
+    ['el asesor', { agent_name: 'Ana' }, { agent_name: 'Beto' }],
+    ['el precio de un comparable', { comparables: [comparable] }, { comparables: [{ ...comparable, price: 999000 }] }],
+    ['la cantidad de comparables', { comparables: [comparable] }, { comparables: [] }],
+  ])('cambia el hash cuando cambia %s', async (_label, before, after) => {
+    const k1 = await keyFor(makeAppraisal(before))
+    const k2 = await keyFor(makeAppraisal(after))
+    expect(k1).not.toBe(k2)
+  })
+
+  it('cambia el hash cuando cambia la marca de la organización', async () => {
+    const withBrand = (color: string) => (d: ReturnType<typeof makeDeps>) => {
+      ;(d.appraisalRepo as any).findPublicByIdOrSlugWithOrg = vi.fn().mockResolvedValue({
+        appraisal: makeAppraisal(),
+        org: { name: 'Inmobiliaria', logo_url: 'https://x/logo.png', brand_color: color },
+      })
+    }
+    const k1 = await keyFor(makeAppraisal(), withBrand('#111111'))
+    const k2 = await keyFor(makeAppraisal(), withBrand('#222222'))
+    expect(k1).not.toBe(k2)
+  })
+
+  it('cambia el hash cuando cambian los bloques legacy de la organización', async () => {
+    const withBlocks = (body: string) => (d: ReturnType<typeof makeDeps>) => {
+      ;(d as any).legacyBlockRepo = { findEnabledByOrg: vi.fn().mockResolvedValue([{ id: 'lb1', title: 'Servicios', body }]) }
+    }
+    const k1 = await keyFor(makeAppraisal(), withBlocks('uno'))
+    const k2 = await keyFor(makeAppraisal(), withBlocks('dos'))
+    expect(k1).not.toBe(k2)
+  })
+
+  it('NO cambia el hash por campos que no se imprimen (autosave, estado, re-sync)', async () => {
+    const k1 = await keyFor(makeAppraisal({ updated_at: '2026-04-01T00:00:00Z', status: 'draft', template_synced_at: null }))
+    const k2 = await keyFor(makeAppraisal({ updated_at: '2026-04-24T11:59:00Z', status: 'sent', template_synced_at: '2026-04-20T00:00:00Z' }))
+    expect(k1).toBe(k2)
+  })
 })

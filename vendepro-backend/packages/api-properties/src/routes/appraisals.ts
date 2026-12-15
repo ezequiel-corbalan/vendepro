@@ -2,6 +2,7 @@ import type { Hono } from 'hono'
 import {
   D1AppraisalRepository,
   D1AppraisalTemplateRepository,
+  D1TemplateBlockRepository,
   D1AppraisalPdfRepository,
   D1OrgVariableRepository,
   CryptoIdGenerator,
@@ -236,6 +237,7 @@ export function registerAppraisalRoutes(app: Hono<{ Bindings: Env } & AuthVars>)
       pdfRepo: new D1AppraisalPdfRepository(c.env.DB),
       orgVarRepo: new D1OrgVariableRepository(c.env.DB),
       templateRepo: new D1AppraisalTemplateRepository(c.env.DB),
+      legacyBlockRepo: new D1TemplateBlockRepository(c.env.DB),
       browserRendering: new CfBrowserRenderingService(c.env.BROWSER),
       pdfStorage: new R2PdfStorage(c.env.R2),
       tokenSigner: new PdfDownloadTokenSignerImpl({ secret: c.env.JWT_SECRET, apiPublicBaseUrl: c.env.API_PUBLIC_URL }),

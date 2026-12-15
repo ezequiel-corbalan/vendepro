@@ -2,6 +2,7 @@ import type { AppraisalRepository } from '../../ports/repositories/appraisal-rep
 import type { AppraisalPdfRepository } from '../../ports/repositories/appraisal-pdf-repository'
 import type { OrgVariableRepository } from '../../ports/repositories/org-variable-repository'
 import type { AppraisalTemplateRepository } from '../../ports/repositories/appraisal-template-repository'
+import type { TemplateBlockRepository } from '../../ports/repositories/template-block-repository'
 import type { BrowserRenderingService } from '../../ports/services/browser-rendering-service'
 import type { PdfStorage } from '../../ports/services/pdf-storage'
 import type { PdfDownloadTokenSigner } from '../../ports/services/pdf-download-token-signer'
@@ -17,11 +18,31 @@ const R2_KEY_PREFIX = 'appraisals/pdfs'
 const DOWNLOAD_TTL_SEC = 900
 const R2_TTL_DAYS = 30
 
+/**
+ * Versión del diseño impreso. El PDF es una foto de `/t/<slug>?print=1`: si
+ * cambia el renderer (bloques, estilos de impresión), subir este número para
+ * que los PDF cacheados con el diseño anterior dejen de servirse.
+ */
+export const PDF_RENDER_VERSION = 2
+
+/**
+ * Campos de la tasación que NO se imprimen y cambian solos (autosave, envío,
+ * re-sync). Si entraran al hash, cada guardado invalidaría la caché sin que
+ * el PDF cambie.
+ */
+const NON_PRINTED_FIELDS = new Set([
+  'created_at', 'updated_at', 'status', 'template_synced_at',
+  // Ya van normalizados aparte (parseados), no hace falta repetirlos crudos.
+  'template_snapshot_json', 'block_overrides_json',
+])
+
 export interface GenerateAppraisalPdfDeps {
   appraisalRepo: AppraisalRepository
   pdfRepo: AppraisalPdfRepository
   orgVarRepo: OrgVariableRepository
   templateRepo: AppraisalTemplateRepository
+  /** Bloques legacy de la org (tasaciones sin snapshot). Opcional. */
+  legacyBlockRepo?: Pick<TemplateBlockRepository, 'findEnabledByOrg'>
   browserRendering: BrowserRenderingService
   pdfStorage: PdfStorage
   tokenSigner: PdfDownloadTokenSigner
@@ -71,11 +92,40 @@ export class GenerateAppraisalPdfUseCase {
 
     const nowDate = now()
 
+    // El PDF imprime la página pública, así que el hash tiene que cubrir TODO
+    // lo que esa página muestra: datos de la tasación (precios, superficies,
+    // textos, asesor), comparables, marca de la org y bloques legacy. Antes
+    // sólo entraban snapshot/overrides/variables: corregir un precio y volver
+    // a generar devolvía el PDF viejo.
+    const printed: Record<string, unknown> = {}
+    for (const [k, v] of Object.entries(appraisalObj as Record<string, unknown>)) {
+      if (!NON_PRINTED_FIELDS.has(k)) printed[k] = v ?? null
+    }
+
+    let brand: unknown = null
+    if (typeof (appraisalRepo as any).findPublicByIdOrSlugWithOrg === 'function') {
+      const pub = await appraisalRepo.findPublicByIdOrSlugWithOrg(input.appraisalId)
+      brand = pub?.org ?? null
+    }
+
+    const legacyBlocksRaw = this.deps.legacyBlockRepo
+      ? await this.deps.legacyBlockRepo.findEnabledByOrg(input.orgId)
+      : []
+    const legacyBlocks = (legacyBlocksRaw as any[]).map((b) => {
+      const o = typeof b?.toObject === 'function' ? b.toObject() : { ...b }
+      delete o.created_at
+      delete o.updated_at
+      return o
+    })
+
     const contentHash = await computeContentHash({
+      renderVersion: PDF_RENDER_VERSION,
       snapshot,
       overrides,
       resolvedVars,
-      publicSlug: (appraisalObj as any).public_slug ?? null,
+      appraisal: printed,
+      brand,
+      legacyBlocks,
     })
 
     // Adapted: plan used findActiveByHash/countSinceDate; actual port uses findCachedByHash/countByOrgSince
@@ -162,10 +212,13 @@ function extractVarKeys(snapshot: any[]): string[] {
 }
 
 async function computeContentHash(input: {
+  renderVersion: number
   snapshot: unknown
   overrides: unknown
   resolvedVars: Record<string, unknown>
-  publicSlug: string | null
+  appraisal: Record<string, unknown>
+  brand: unknown
+  legacyBlocks: unknown[]
 }): Promise<string> {
   const json = stableStringify(input)
   const bytes = new TextEncoder().encode(json)
