@@ -32,7 +32,7 @@ export function RentalShowcaseBlock({ data, appraisal, attrs }: Props) {
       appraisal={appraisal}
     >
       {services.length > 0 && (
-        <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+        <ul className={`grid grid-cols-2 gap-3 ${services.length % 3 === 0 ? 'sm:grid-cols-3' : services.length % 2 === 0 ? '' : 'sm:grid-cols-3'}`}>
           {services.map((s) => (
             <li
               key={s.label}
