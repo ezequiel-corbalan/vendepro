@@ -76,7 +76,7 @@ Todo el núcleo está en producción con backend + UI:
 
 - **Tasaciones**: sistema completo — 17 tipos de bloque de template + 7 libres (24 renderizables, Zod en `appraisal-block-schemas.ts`), 4 templates de sistema seedeados, wizard 6 pasos, editor WYSIWYG con autosave, página pública `/t/[slug]`, **PDF en producción** (`generate-appraisal-pdf.ts`: cache por SHA-256, cuota 50/mes, R2 TTL 30 días, `CfBrowserRenderingService` con binding `BROWSER`).
 - **Tasaciones de alquiler** 🟡 (17-dic-2026, rama sin mergear): wizard con autocompletado, avisos en lote, textos automáticos, informe web y PDF de 10 páginas. Detalle en [[Dominio-Tasaciones]]. Para publicarlo:
-  1. **Mergear primero las migraciones 066 y 067 solas** y confirmar que corrieron. Las APIs y la migración salen en paralelo con el mismo push, y el código nuevo escribe columnas de la 066: sin ellas falla guardar cualquier tasación, también de venta.
+  1. **Mergear primero la migración 066 sola** (rama `claude/tasaciones-alquiler-migracion-066`) y confirmar que corrió. La 067 va con el código: el asistente anterior lista todas las plantillas activas y la mostraría sin saber dibujar sus bloques. Las APIs y la migración salen en paralelo con el mismo push, y el código nuevo escribe columnas de la 066: sin ellas falla guardar cualquier tasación, también de venta.
   2. Mergear el código (despliega las APIs y el frontend).
   3. Cada inmobiliaria carga su plantilla: textos, honorarios, métricas y logos.
   - Sin probar: la lectura de avisos de alquiler con una clave real de Gemini.
