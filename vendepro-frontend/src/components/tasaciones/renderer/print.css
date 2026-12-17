@@ -48,7 +48,7 @@
 }
 
 /* El resto de la última hoja mostraba el fondo gris de la app debajo del
-   informe. En papel el fondo es siempre blanco. */
+   informe de alquiler. Los de venta no se tocan. */
 @media print {
-  html, body { background: #fff !important; }
+  html:has([data-rental-page]), body:has([data-rental-page]) { background: #fff !important; }
 }

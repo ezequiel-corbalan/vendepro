@@ -38,18 +38,49 @@ Seeds: 4 system templates en migration `018_appraisal_templates_seed.sql`.
 Comparables de Zonaprop dentro de una tasación: dirección, áreas, precio, días en mercado, vistas/día.
 
 ### `AppraisalPdf`
-PDF cacheado por `content_hash` con `r2_key` + `expires_at`. Si una request pide PDF con hash idéntico, retorna el cacheado.
+PDF cacheado por `content_hash` con `r2_key` + `expires_at`. El hash cubre todo lo que se imprime más `PDF_RENDER_VERSION`: hay que subirla si cambia el diseño impreso (los PDF se regeneran al pedirlos y cuentan en la cuota mensual). Si una request pide PDF con hash idéntico, retorna el cacheado.
 
 ### `FichaTasacion` — `domain/entities/ficha-tasacion.ts`
 Ficha completa y detallada que llena el agente en la visita: piso, ascensores, antigüedad, condición, ambientes con dimensiones, amenities, expensas, ABL, AySA, etc. (~40 campos).
 
 Se vincula a Appraisal vía `appraisal_id` o vive independiente.
 
+## Tasaciones de alquiler (dic-2026)
+
+Mismo módulo, no uno aparte: `Appraisal` suma `operation_type` (`venta` | `alquiler`), `currency` (`USD` | `ARS`) y `rental_json`. Los defaults reproducen lo anterior, así que **venta no cambia**. No confundir con `api-rentals` (contratos).
+
+**Datos propios** (`AppraisalRentalData`, `domain/value-objects/appraisal-rental-data.ts`): unidad, ambientes, baños, pesos de superficie, días de prueba, día de revisión, índice y frecuencia de ajuste, plazo, honorarios, expensas, mínimo para negociar, textos propios.
+
+**Reglas**
+- La matemática la hace el código (`domain/rules/rental-appraisal-math.ts`, con copia en `frontend/src/lib/`), nunca la IA. Honorarios = valor × meses × %.
+- El valor por m² es **siempre por m² cubierto**, sin expensas, y no se guarda: se calcula al mostrar.
+- Promedio y comparación recién con 3 avisos en la misma moneda. No se convierte de moneda.
+- Sin metros cubiertos no hay superficie ponderada.
+- Si falta un dato, la fila o tarjeta no sale. Nunca se publica un hueco.
+- La respuesta pública lleva sólo el nombre del destinatario, y el mínimo para negociar sólo si el asesor lo activa.
+- La matrícula va en la plantilla con el titular adelante ("Nombre · Corredora matriculada N° …"): sale bajo el nombre del asesor sólo si es esa persona.
+
+**Qué se completa solo** (`wizard/rental/use-rental-autofill.ts`, `lib/rental-appraisal-texts.ts`)
+
+| Dato | De dónde sale |
+|---|---|
+| Plantilla | La de la organización; si no hay, la de sistema |
+| Ajuste, plazo, honorarios, días, tareas | `defaults` del bloque `rental_conditions` |
+| Metros, ambientes, baños, cochera, expensas, foto | Propiedad del CRM |
+| Lo mismo + destinatario | Ficha que completó el propietario, si el lead tiene una |
+| Avisos | Links o capturas en lote, leídos con IA ([[API-ai]]) |
+| "Por qué este valor", lectura, fuente, destinatario | Redactados por código con los datos; se pueden reescribir |
+
+Ojo: baños, m² cubiertos, cocheras, antigüedad y expensas de `properties` (migración 038) hoy no los carga ninguna pantalla del CRM.
+
+**Plantillas**: `sys-appraisal-alquiler-v1` (migración 067) es genérica, sin cifras de nadie. Los honorarios, métricas y datos de cada inmobiliaria van en su propia plantilla, **nunca en el repo, que es público**.
+
 ## Value objects
 
 - `AppraisalBlockType` (`domain/value-objects/appraisal-block-type.ts`)
   - **Estructurales**: cover, proposal_commercial, services_grid, market_stats, funnel_chart, methodology, notary_charts
   - **Dinámicos**: property_data, swot, zone_map, comparables_list, price_projection, work_conditions
+  - **Alquiler**: rental_value, rental_strategy, rental_metrics, rental_conditions, numbered_steps. Además cover, property_data, comparables_list y services_grid se dibujan distinto en alquiler.
   - **Web-only**: video_gallery, extra_media, cta_whatsapp, agent_contact_card
 - `AppraisalBindingMode` — `system | org-static | org-variable | tasacion | default-override`
 - Schemas Zod por tipo en `domain/value-objects/appraisal-block-schemas.ts`

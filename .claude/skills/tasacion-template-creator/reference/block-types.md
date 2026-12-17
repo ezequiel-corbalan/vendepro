@@ -164,5 +164,10 @@ Reglas:
   métricas y comunidad van vacíos y cada organización los carga en su copia.
 - Las cuentas ($/m², promedio, diferencia, honorarios, mes vacío) las hace el código
   (`rental-appraisal-math`); la plantilla sólo trae textos.
+- `rental_conditions.defaults` son los valores con los que arranca cada tasación nueva:
+  `adjustment_index`, `adjustment_frequency`, `term_months`, `trial_days`, `review_day`,
+  `show_fee_amount`, `pre_publication_tasks`.
+- En `numbered_steps.lines`, la matrícula lleva el titular adelante: `Nombre · Corredora
+  matriculada N° …`. Así sale bajo el nombre del asesor sólo si es esa persona.
 - El `INSERT` de una plantilla de alquiler agrega la columna `operation_type` al final
   (ver migración 067).

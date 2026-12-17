@@ -9,7 +9,7 @@
 |---|---|---|
 | 00a · CRM operacional | 🟢 | Leads, contactos, calendario, actividades, tags, objetivos en producción. Notificaciones y detalle de prefactibilidad rotos. |
 | 00b · Meta CAPI + GA4 (Stape) | 🟡 | Enviando eventos en producción; custom_data pobre, retry muerto, UTM incompleta, bug org/agente. |
-| 00c · Tasaciones + cierres manuales | 🟢 | Sistema completo con PDF; faltan pulidos (agente en página pública, thumbnails, lightbox). |
+| 00c · Tasaciones + cierres manuales | 🟢 | Sistema completo con PDF; faltan pulidos (agente en página pública, thumbnails, lightbox). **Alquiler** implementado en rama (dic-2026), falta merge + migraciones 066-067. |
 | 01 · Dashboard atribución + creativos | 🟡 | Campañas Meta live con CPL y match a leads; creativos y tablas `ad_*` no existen. |
 | 02 · UTM multi-touch | 🟠 | Solo `landing_events` + cookie visitor; sin `lead_touches`, la UTM se pierde al crear el lead. |
 | 03 · Reportes mensuales por mail | 🔴 | Nada. El stack de PDF (tasaciones) y el template de email son reusables. |
@@ -75,6 +75,12 @@ Todo el núcleo está en producción con backend + UI:
 ### 00c — Tasaciones + landings públicas + carga manual de cierres 🟢
 
 - **Tasaciones**: sistema completo — 17 tipos de bloque de template + 7 libres (24 renderizables, Zod en `appraisal-block-schemas.ts`), 4 templates de sistema seedeados, wizard 6 pasos, editor WYSIWYG con autosave, página pública `/t/[slug]`, **PDF en producción** (`generate-appraisal-pdf.ts`: cache por SHA-256, cuota 50/mes, R2 TTL 30 días, `CfBrowserRenderingService` con binding `BROWSER`).
+- **Tasaciones de alquiler** 🟡 (17-dic-2026, rama sin mergear): wizard con autocompletado, avisos en lote, textos automáticos, informe web y PDF de 10 páginas. Detalle en [[Dominio-Tasaciones]]. Para publicarlo:
+  1. **Mergear primero las migraciones 066 y 067 solas** y confirmar que corrieron. Las APIs y la migración salen en paralelo con el mismo push, y el código nuevo escribe columnas de la 066: sin ellas falla guardar cualquier tasación, también de venta.
+  2. Mergear el código (despliega las APIs y el frontend).
+  3. Cada inmobiliaria carga su plantilla: textos, honorarios, métricas y logos.
+  - Sin probar: la lectura de avisos de alquiler con una clave real de Gemini.
+  - Comprobado: 7 plantillas de venta × web/PDF × completas/incompletas dan el mismo HTML que `main`.
 - **Lo "pendiente" del roadmap, localizado**:
   1. `data.agent` llega `null` en la página pública — `GetPublicAppraisalUseCase` no hace JOIN a `users` (NOTE explícito en `src/app/t/[slug]/page.tsx:20-30`); `agent_contact_card` y `cover` degradan a vacío.
   2. `appraisal_templates.preview_image_url` se lee pero **no hay UI para setearlo** (`TemplateEditor.tsx` sin el campo) → templates sin thumbnail.

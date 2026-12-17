@@ -46,9 +46,9 @@ SQLite gestionado por Cloudflare D1. 51 tablas en 24 migrations (`migrations_v2/
 - `competitor_links`
 
 ### 📐 Tasaciones & Prefactibilidades (7 tablas) — [[Dominio-Tasaciones]] [[Dominio-Prefactibilidades]]
-- `appraisals`
-- `appraisal_comparables`
-- `appraisal_templates` (sistema nuevo, mig 017+018)
+- `appraisals` (venta y alquiler: `operation_type`, `currency`, `rental_json`, mig 066)
+- `appraisal_comparables` (moneda, expensas y datos del aviso, mig 066)
+- `appraisal_templates` (sistema nuevo, mig 017+018; `operation_type`, mig 066; plantilla de alquiler, mig 067)
 - `appraisal_pdfs` (cache de PDFs por content_hash)
 - `fichas_tasacion` (~40 campos de inspección)
 - `tasacion_template_blocks` (sistema legacy)
