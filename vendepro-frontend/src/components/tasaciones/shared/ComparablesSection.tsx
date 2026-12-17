@@ -28,11 +28,13 @@ interface Props<Key extends string | number> {
   hint?: React.ReactNode
   /** Si true, oculta el hint (en editor lo dejamos limpio). */
   hideHint?: boolean
+  /** La pantalla ya carga publicaciones en lote: acá no se repite el botón. */
+  hideAddListing?: boolean
 }
 
 export function ComparablesSection<Key extends string | number>({
   items, onAdd, onPatch, onRemove, onMove,
-  hint, hideHint = false,
+  hint, hideHint = false, hideAddListing = false,
 }: Props<Key>) {
   const [soldPickerOpen, setSoldPickerOpen] = useState(false)
   const [propsPickerOpen, setPropsPickerOpen] = useState(false)
@@ -85,9 +87,11 @@ export function ComparablesSection<Key extends string | number>({
           fuente. Una principal y tres secundarias; lo que distingue a cada una
           es el ícono. */}
       <div className="flex flex-wrap items-center gap-2">
-        <Button onClick={() => onAdd(emptyPublicacion())} icon={<Plus className="h-4 w-4" />}>
-          Agregar publicación
-        </Button>
+        {!hideAddListing && (
+          <Button onClick={() => onAdd(emptyPublicacion())} icon={<Plus className="h-4 w-4" />}>
+            Agregar publicación
+          </Button>
+        )}
         <Button variant="outline" onClick={() => setSoldPickerOpen(true)} icon={<Database className="h-4 w-4" />}>
           Desde Cierres Reales
         </Button>

@@ -263,6 +263,18 @@ describe('GeminiAIService · suggestAppraisalPricing', () => {
   })
 })
 
+describe('GeminiAIService · draftAppraisalSwot', () => {
+  it('manda las notas y sólo acepta listas de texto', async () => {
+    const f = vi.spyOn(globalThis, 'fetch' as any).mockResolvedValue(ok(JSON.stringify({ strengths: ['Luminoso', 3], weaknesses: 'x' })) as any)
+    const r = await svc().draftAppraisalSwot({
+      operation: 'venta', notes: 'Muy luminoso',
+      property: { neighborhood: null, property_type: 'ph', covered_area: 50, total_area: null, rooms: null, age_years: null },
+    })
+    expect(r).toEqual({ strengths: ['Luminoso'], weaknesses: [], opportunities: [], threats: [] })
+    expect(JSON.parse((f.mock.calls[0]![1] as any).body).messages[1].content).toContain('Muy luminoso')
+  })
+})
+
 describe('GeminiAIService · avisos de ALQUILER', () => {
   const rental = {
     address: 'Calle Uno 2065', total_area: null, covered_area: '44',

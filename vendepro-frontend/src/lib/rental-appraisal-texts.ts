@@ -160,6 +160,13 @@ export function suggestTestPrice(avgPrice: number | null, currency: 'USD' | 'ARS
   return Math.round(avgPrice / step) * step || null
 }
 
+/** Valor recomendado: $/m² promedio de los avisos × m² cubiertos, redondeado. */
+export function suggestRecommendedPrice(
+  avgPerM2: number | null, coveredArea: number | null | undefined, currency: 'USD' | 'ARS',
+): number | null {
+  return avgPerM2 && coveredArea ? suggestTestPrice(avgPerM2 * coveredArea, currency) : null
+}
+
 /** Arma la entrada de los textos a partir de una tasación del informe. */
 export function textInputFromContext(
   a: AppraisalContext, neighborhood: RentalTextInput['neighborhood'] = null,

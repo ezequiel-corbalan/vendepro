@@ -86,6 +86,7 @@ Todo el núcleo está en producción con backend + UI:
   2. `appraisal_templates.preview_image_url` se lee pero **no hay UI para setearlo** (`TemplateEditor.tsx` sin el campo) → templates sin thumbnail.
   3. Sin lightbox/zoom en `GalleryBlock` / `ExtraMediaBlock`.
   4. `zone_map` es una imagen subida a mano, no un mapa real.
+- **Carga exprés** 🟡 (17-dic-2026, misma rama): una pantalla para venta y alquiler, sugerencias de vendidas propias, links en lote y FODA con IA. Sin migración propia. Publicar api-properties y api-ai junto con el frontend. Sin probar con una clave real de Gemini. Detalle en [[Dominio-Tasaciones]].
 - **Cierres manuales** 🟢: `sold_properties` (migración 018) con CRUD completo, UI en `/tasaciones/vendidas` (form completo + fotos + agente propio/colega externo), picker para comparables `kind='venta'`. Ojo: no está en el sidebar (se entra por `/tasaciones`); `/vendidas` del sidebar es otra cosa (propiedades CRM en etapa vendida).
 - **Reportes por propiedad + `/r/` público** 🟢: métricas por portal, contenido narrativo, fotos, devoluciones de visitas, competidores, navegación entre períodos. Con extracción IA de métricas desde screenshot. Sin PDF ni envío automático (eso es Feature 03).
 

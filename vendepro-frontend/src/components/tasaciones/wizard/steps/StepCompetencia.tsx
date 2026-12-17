@@ -11,6 +11,8 @@ interface Props {
   onPatchComparable: (index: number, patch: Partial<ComparableRow>) => void
   onRemoveComparable: (index: number) => void
   onMoveComparable: (index: number, delta: -1 | 1) => void
+  /** Comparables propios para tildar y carga en lote. Va arriba de la lista. */
+  intake?: React.ReactNode
 }
 
 /** Comparable "vacío" para extender con un nuevo data — el row se completa al pisar onAdd. */
@@ -38,6 +40,7 @@ export function StepCompetencia({
   onPatchComparable,
   onRemoveComparable,
   onMoveComparable,
+  intake,
 }: Props) {
   // En el wizard usamos el índice como key (la lista solo vive en memoria).
   const items: ComparableItem<number>[] = comparables.map((c, i) => ({ ...c, key: i }))
@@ -53,7 +56,10 @@ export function StepCompetencia({
         </p>
       </header>
 
+      {intake}
+
       <ComparablesSection<number>
+        hideAddListing={!!intake}
         items={items}
         onAdd={(data) => onAddComparable(rowFromData(data))}
         onPatch={(key, patch) => onPatchComparable(key, patch as Partial<ComparableRow>)}

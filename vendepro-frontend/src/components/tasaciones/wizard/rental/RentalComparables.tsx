@@ -17,7 +17,7 @@ import {
 } from '../../shared/extract-comparable'
 import type { AppraisalCurrency } from '../../renderer/types'
 import { NumField, TextField } from './fields'
-import { RentalListingIntake } from './RentalListingIntake'
+import { ListingIntake } from '../../shared/ListingIntake'
 import type { RentalComparableRow } from './rental-comparable-row'
 
 interface Props {
@@ -33,6 +33,8 @@ interface Props {
   onMove: (index: number, delta: -1 | 1) => void
   /** Panel angosto del editor: como mucho dos columnas. */
   compact?: boolean
+  /** Alquileres propios para sumar con un tilde (sólo al crear la tasación). */
+  suggestions?: React.ReactNode
 }
 
 function diffLabel(diffPct: number): string {
@@ -44,7 +46,7 @@ function diffLabel(diffPct: number): string {
 /** Paso "Comparables" de una tasación de alquiler: avisos publicados, en la moneda del aviso. */
 export function RentalComparables({
   comparables, currency, recommendedPrice, testPrice, coveredArea,
-  onAdd, onPatch, onRemove, onMove, compact,
+  onAdd, onPatch, onRemove, onMove, compact, suggestions,
 }: Props) {
   const market = summarizeRentalMarket({
     recommendedPrice, testPrice, coveredArea, currency,
@@ -66,7 +68,8 @@ export function RentalComparables({
         </Text>
       </header>
 
-      <RentalListingIntake currency={currency} onAdd={onAdd} />
+      {suggestions}
+      <ListingIntake operation="alquiler" currency={currency} onAdd={onAdd} />
 
       {/* Las cuentas en vivo: lo mismo que va a salir en el informe. */}
       {tiles.length > 0 && (

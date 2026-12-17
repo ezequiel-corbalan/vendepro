@@ -20,6 +20,10 @@ interface PropertyLite {
   owner_name?: string | null
   agent_name?: string | null
   updated_at?: string | null
+  covered_m2?: number | null
+  /** Precio y fecha reales de la venta (Ingresos de la propiedad). */
+  sold_price?: number | null
+  sold_date?: string | null
 }
 
 interface Props {
@@ -29,23 +33,28 @@ interface Props {
   onPick: (data: ComparableData) => void
 }
 
+/** Vendida Y con el precio de venta cargado: lo único que es un cierre real. */
+function cierreDe(p: PropertyLite): number | null {
+  const isVendida = (p.commercial_stage ?? '').toLowerCase() === 'vendida'
+  return isVendida && p.sold_price ? p.sold_price : null
+}
+
 /**
- * Mapea una propiedad del CRM → ComparableData. Si la propiedad está en
- * stage 'vendida', se trata como cierre real (kind='venta', asking_price
- * pasa a closing_price_usd y updated_at a closed_at). En otros estados
- * cuenta como publicación (asking_price → price).
+ * Mapea una propiedad del CRM → ComparableData. El cierre sale sólo de
+ * `sold_price`/`sold_date`: el precio publicado no es a cuánto se vendió, ni la
+ * última edición es la fecha. Una vendida sin ese dato entra como publicación.
  */
 export function mapPropertyToComparable(p: PropertyLite): ComparableData {
-  const isVendida = (p.commercial_stage ?? '').toLowerCase() === 'vendida'
+  const cierre = cierreDe(p)
   const usdPrice = (p.currency && p.currency !== 'USD') ? null : (p.asking_price ?? null)
   return {
-    kind: isVendida ? 'venta' : 'publicacion',
+    kind: cierre ? 'venta' : 'publicacion',
     address: p.address,
     total_area: p.size_m2 ?? null,
-    covered_area: null,
-    price: isVendida ? null : usdPrice,
-    closing_price_usd: isVendida ? usdPrice : null,
-    closed_at: isVendida ? (p.updated_at ?? null) : null,
+    covered_area: p.covered_m2 ?? null,
+    price: usdPrice,
+    closing_price_usd: cierre,
+    closed_at: cierre ? (p.sold_date ?? null) : null,
     usd_per_m2: null,
     age: null,
     days_on_market: null,
@@ -69,14 +78,14 @@ const fuente: ComparableSource<PropertyLite> = {
       { value: 'captada', label: 'Captadas' },
       { value: 'publicada', label: 'Publicadas' },
       { value: 'reservada', label: 'Reservadas' },
-      { value: 'vendida', label: 'Solo vendidas (cierres reales)' },
+      { value: 'vendida', label: 'Solo vendidas' },
       { value: 'perdida', label: 'Perdidas' },
     ],
   }],
   hint: (
     <>
-      Las propiedades en estado <strong>vendida</strong> se agregan como cierre real;
-      el resto como publicación.
+      Las <strong>vendidas</strong> con el precio de venta cargado se agregan como cierre real;
+      el resto, con su precio publicado.
     </>
   ),
   load: async () => {
@@ -89,7 +98,7 @@ const fuente: ComparableSource<PropertyLite> = {
   matches: (p, f) => !f.stage || (p.commercial_stage ?? '').toLowerCase() === f.stage,
   toRow: p => {
     const stage = (p.commercial_stage ?? '').toLowerCase()
-    const isVendida = stage === 'vendida'
+    const cierre = cierreDe(p)
     return {
       title: p.address,
       badge: stage
@@ -99,10 +108,10 @@ const fuente: ComparableSource<PropertyLite> = {
         p.neighborhood && <><MapPin className="h-3 w-3" /> {p.neighborhood}</>,
         p.property_type,
         typeof p.size_m2 === 'number' && `${p.size_m2} m²`,
-        isVendida && p.updated_at && <><Calendar className="h-3 w-3" /> {formatPickerDate(p.updated_at)}</>,
+        cierre && p.sold_date && <><Calendar className="h-3 w-3" /> {formatPickerDate(p.sold_date)}</>,
       ].filter(Boolean) as React.ReactNode[],
-      amountLabel: isVendida ? 'Cierre' : 'Listado',
-      amount: formatPriceUsd(p.asking_price),
+      amountLabel: cierre ? 'Cierre' : 'Listado',
+      amount: formatPriceUsd(cierre ?? p.asking_price),
     }
   },
   toComparable: mapPropertyToComparable,

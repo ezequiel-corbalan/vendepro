@@ -26,6 +26,21 @@ export async function listTemplates(params?: { active?: boolean; kind?: string; 
   return (await r.json()) as any
 }
 
+async function postAi(path: string, body: unknown, fallback: string): Promise<any> {
+  const r = await apiFetch('ai', path, { method: 'POST', body: JSON.stringify(body) })
+  const data = (await r.json().catch(() => ({}))) as any
+  if (!r.ok) throw new Error(data?.error ?? fallback)
+  return data
+}
+
+/** Tres precios dentro del rango de los comparables + justificación. */
+export const suggestAppraisalPricing = (body: unknown) =>
+  postAi('/suggest-appraisal-pricing', body, 'No se pudieron sugerir precios')
+
+/** FODA redactado desde las notas de la visita: una lista por cuadrante. */
+export const draftAppraisalSwot = (body: unknown): Promise<Record<'strengths' | 'weaknesses' | 'opportunities' | 'threats', string[]>> =>
+  postAi('/draft-appraisal-swot', body, 'No se pudo redactar el FODA')
+
 export async function getTemplate(id: string): Promise<any> {
   const r = await apiFetch('admin', `/appraisal-templates/${id}`)
   await throwIfNotOk(r, 'Error al cargar template')

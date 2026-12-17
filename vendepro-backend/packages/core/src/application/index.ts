@@ -56,6 +56,7 @@ export * from './use-cases/appraisals/delete-appraisal'
 export * from './use-cases/appraisals/add-appraisal-comparable'
 export * from './use-cases/appraisals/update-appraisal-comparable'
 export * from './use-cases/appraisals/remove-appraisal-comparable'
+export * from './use-cases/appraisals/suggest-crm-comparables'
 export { GenerateAppraisalPdfUseCase } from './use-cases/appraisals/generate-appraisal-pdf'
 export type {
   GenerateAppraisalPdfDeps,
@@ -141,6 +142,7 @@ export * from './use-cases/ai/extract-comparable-from-url'
 export * from './use-cases/ai/extract-portal-report-from-pdf'
 export * from './use-cases/ai/generate-report-conclusion'
 export * from './use-cases/ai/suggest-appraisal-pricing'
+export * from './use-cases/ai/draft-appraisal-swot'
 export * from './use-cases/ai/extract-lead-from-text'
 export * from './use-cases/ai/extract-lead-from-image'
 

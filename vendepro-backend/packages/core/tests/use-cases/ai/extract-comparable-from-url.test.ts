@@ -126,11 +126,11 @@ describe('ExtractComparableFromUrlUseCase', () => {
     ).toBe(422)
   })
 
-  it('la foto de portada se devuelve sólo en alquiler: en venta la respuesta no cambia', async () => {
+  it('devuelve la foto de portada del aviso, en venta y en alquiler', async () => {
     const page: ListingPageFetchResult = { status: 'ok', text: LONG_TEXT, httpStatus: 200, imageUrl: 'https://img.test/1.jpg' }
     const uc = new ExtractComparableFromUrlUseCase(fetcherReturning(page), extractor())
     const url = 'https://www.zonaprop.com.ar/x.html'
     expect((await uc.execute({ url, operation: 'alquiler' })).image_url).toBe('https://img.test/1.jpg')
-    expect(await uc.execute({ url })).not.toHaveProperty('image_url')
+    expect((await uc.execute({ url })).image_url).toBe('https://img.test/1.jpg')
   })
 })

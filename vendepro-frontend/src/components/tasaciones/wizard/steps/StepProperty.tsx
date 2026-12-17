@@ -4,12 +4,8 @@ import { PropertySelector } from '@/components/ui/PropertySelector'
 import { LeadSelector, type LeadOption } from '@/components/ui/LeadSelector'
 import { Field, Input, Select } from '@/components/ui/Input'
 import { apiFetch } from '@/lib/api'
-import {
-  calcWeightedArea,
-  DEFAULT_SURFACE_WEIGHTS,
-  isValidWeights,
-  type SurfaceWeights,
-} from '@/lib/surface-weights'
+import { calcWeightedArea, type SurfaceWeights } from '@/lib/surface-weights'
+import { useOrgSurfaceWeights } from '@/lib/use-surface-weights'
 import type { WizardState } from '../use-wizard-form'
 
 const PROPERTY_TYPES = ['departamento', 'casa', 'ph', 'local', 'terreno', 'oficina', 'otro']
@@ -40,15 +36,9 @@ export function StepProperty({
   weightsOverride,
   children,
 }: Props) {
-  const [orgWeights, setWeights] = useState<SurfaceWeights>(DEFAULT_SURFACE_WEIGHTS)
+  const orgWeights = useOrgSurfaceWeights()
   const weights = weightsOverride ?? orgWeights
   const [selectedLead, setSelectedLead] = useState<LeadOption | null>(null)
-
-  useEffect(() => {
-    apiFetch('admin', '/org-settings').then(r => r.json() as Promise<any>).then(d => {
-      if (isValidWeights(d.surface_weights)) setWeights(d.surface_weights)
-    }).catch(() => { /* fallback al default */ })
-  }, [])
 
   // Si llegamos al step con un leadId pre-existente pero sin info cargada,
   // hidratamos el display del selector con los datos del lead.

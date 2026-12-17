@@ -20,7 +20,14 @@ export function defaultsFromTemplate(blocks: TemplateBlock[]): Partial<Appraisal
 export function fillFromProperty(p: any): AutofillData {
   const parking = num(p?.parking_spaces)
   return {
-    property: { covered_area: num(p?.covered_m2), total_area: num(p?.size_m2) },
+    property: {
+      address: p?.address || undefined,
+      neighborhood: p?.neighborhood || undefined,
+      city: p?.city || undefined,
+      property_type: p?.property_type || undefined,
+      covered_area: num(p?.covered_m2),
+      total_area: num(p?.size_m2),
+    },
     rental: {
       rooms: num(p?.rooms),
       bathrooms: num(p?.bathrooms),
@@ -59,7 +66,8 @@ export function fillFromFicha(f: any): AutofillData {
 }
 
 interface Options {
-  enabled: boolean
+  /** Los valores de la plantilla (honorarios, plazo, portada) son sólo de alquiler. */
+  isRental: boolean
   /** Al editar una tasación guardada no se completa nada solo. */
   isEditMode: boolean
   state: WizardState
@@ -68,17 +76,17 @@ interface Options {
 }
 
 /**
- * Completa una tasación de alquiler con lo que el sistema ya sabe: la
- * plantilla, la propiedad elegida del CRM y la ficha del lead.
+ * Completa una tasación nueva con lo que el sistema ya sabe: la propiedad
+ * elegida del CRM, la ficha del lead y, en alquiler, la plantilla.
  */
-export function useRentalAutofill({ enabled, isEditMode, state, onFill, onPatchOverride }: Options) {
+export function useAppraisalAutofill({ isRental, isEditMode, state, onFill, onPatchOverride }: Options) {
   const [blocks, setBlocks] = useState<TemplateBlock[]>([])
   const [sources, setSources] = useState<{ property?: boolean; ficha?: boolean }>({})
   const [photo, setPhoto] = useState<string | null>(null)
   const usedPhoto = useRef<string | null>(null)
 
   useEffect(() => {
-    if (!enabled || !state.template_id) { setBlocks([]); return }
+    if (!isRental || !state.template_id) { setBlocks([]); return }
     let cancelled = false
     getTemplate(state.template_id)
       .then((t) => {
@@ -89,10 +97,10 @@ export function useRentalAutofill({ enabled, isEditMode, state, onFill, onPatchO
       })
       .catch(() => { /* sin plantilla no hay valores por defecto: se cargan a mano */ })
     return () => { cancelled = true }
-  }, [enabled, state.template_id]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [isRental, state.template_id]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    if (!enabled || isEditMode || !state.property_id) return
+    if (isEditMode || !state.property_id) return
     let cancelled = false
     apiFetch('properties', `/properties/${state.property_id}`)
       .then((r) => (r.ok ? (r.json() as Promise<any>) : null))
@@ -105,10 +113,10 @@ export function useRentalAutofill({ enabled, isEditMode, state, onFill, onPatchO
       })
       .catch(() => { /* se carga a mano */ })
     return () => { cancelled = true }
-  }, [enabled, isEditMode, state.property_id]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [isEditMode, state.property_id]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    if (!enabled || isEditMode || !state.lead_id) return
+    if (isEditMode || !state.lead_id) return
     let cancelled = false
     apiFetch('properties', `/fichas?lead_id=${state.lead_id}`)
       .then((r) => (r.ok ? (r.json() as Promise<any>) : null))
@@ -119,7 +127,7 @@ export function useRentalAutofill({ enabled, isEditMode, state, onFill, onPatchO
       })
       .catch(() => { /* sin ficha: se carga a mano */ })
     return () => { cancelled = true }
-  }, [enabled, isEditMode, state.lead_id]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [isEditMode, state.lead_id]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const coverBlock = blocks.find((b) => b.type === 'cover') ?? null
   const coverUrl = coverBlock

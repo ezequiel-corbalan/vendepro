@@ -7,6 +7,7 @@ import {
   ExtractPortalReportFromPdfUseCase,
   GenerateReportConclusionUseCase,
   SuggestAppraisalPricingUseCase,
+  DraftAppraisalSwotUseCase,
   ExtractLeadFromTextUseCase,
   ExtractLeadFromImageUseCase,
   EditBlockWithAIUseCase,
@@ -146,6 +147,18 @@ app.post('/suggest-appraisal-pricing', async (c) => {
       swot: body.swot,
     })
     return c.json(result)
+  } catch (e: any) {
+    if (typeof e?.statusCode === 'number') return c.json({ error: e.message }, e.statusCode)
+    throw e
+  }
+})
+
+// Redacta el FODA de una tasación desde las notas de la visita.
+app.post('/draft-appraisal-swot', async (c) => {
+  const body = (await c.req.json()) as any
+  try {
+    const useCase = new DraftAppraisalSwotUseCase(new GeminiAIService(c.env.GEMINI_API_KEY))
+    return c.json(await useCase.execute({ operation: body.operation, notes: body.notes, property: body.property }))
   } catch (e: any) {
     if (typeof e?.statusCode === 'number') return c.json({ error: e.message }, e.statusCode)
     throw e

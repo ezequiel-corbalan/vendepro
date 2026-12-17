@@ -6,7 +6,7 @@ import { Heading, Text } from '@/components/ui/Typography'
 import { Field, Select } from '@/components/ui/Input'
 import { feeAmount, formatMoney, formatNumber, formatPct, summarizeRentalMarket, vacancyCost } from '@/lib/rental-appraisal-math'
 import {
-  autoComparablesReading, autoComparablesSource, autoWhyPoints, suggestTestPrice, type RentalTextInput,
+  autoComparablesReading, autoComparablesSource, autoWhyPoints, suggestRecommendedPrice, suggestTestPrice, type RentalTextInput,
 } from '@/lib/rental-appraisal-texts'
 import type { AppraisalCurrency, AppraisalRentalData } from '../../renderer/types'
 import type { WizardState } from '../use-wizard-form'
@@ -23,13 +23,15 @@ interface Props {
   onSetCurrency?: (c: AppraisalCurrency) => void
   /** Panel angosto del editor: como mucho dos columnas. */
   compact?: boolean
+  /** Ayuda para completar "A favor" y "A tener en cuenta". */
+  swotTools?: React.ReactNode
 }
 
 const WHY_SLOTS = [0, 1, 2]
 
 /** Valores, plan de precio y condiciones de una tasación de alquiler. */
 export function RentalValueFields({
-  details, rental, currency, textInput, onPatchDetails, onPatchRental, onSetCurrency, compact,
+  details, rental, currency, textInput, onPatchDetails, onPatchRental, onSetCurrency, compact, swotTools,
 }: Props) {
   const G4 = compact ? 'grid grid-cols-1 gap-4 md:grid-cols-2' : 'grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4'
   const G3 = compact ? 'grid grid-cols-1 gap-4' : 'grid grid-cols-1 gap-4 md:grid-cols-3'
@@ -54,6 +56,7 @@ export function RentalValueFields({
     recommendedPrice: details.suggested_price, testPrice: details.test_price, coveredArea: textInput.covered_area, currency,
     comparables: textInput.comparables.map((c) => ({ price: c.price, covered_area: c.covered_area, currency: c.currency })),
   })
+  const suggestedValue = suggestRecommendedPrice(market.avgPerM2, textInput.covered_area, currency)
   const suggestedTest = suggestTestPrice(market.avgPrice, currency)
   const fee = feeAmount(details.suggested_price, rental.term_months, rental.fee_pct)
   const feeText = formatMoney(fee, currency)
@@ -99,15 +102,23 @@ export function RentalValueFields({
             value={details.test_price} onChange={(v) => onPatchDetails({ test_price: v ?? null })}
           />
         </div>
-        {suggestedTest !== null && suggestedTest !== details.test_price && (
-          <Button variant="outline" size="sm" onClick={() => onPatchDetails({ test_price: suggestedTest })}>
-            {`Probar con el promedio de los avisos: ${formatMoney(suggestedTest, currency)}`}
-          </Button>
-        )}
+        <div className="flex flex-wrap gap-2">
+          {suggestedValue !== null && suggestedValue !== details.suggested_price && (
+            <Button variant="outline" size="sm" onClick={() => onPatchDetails({ suggested_price: suggestedValue })}>
+              {`Recomendar según el valor por m²: ${formatMoney(suggestedValue, currency)}`}
+            </Button>
+          )}
+          {suggestedTest !== null && suggestedTest !== details.test_price && (
+            <Button variant="outline" size="sm" onClick={() => onPatchDetails({ test_price: suggestedTest })}>
+              {`Probar con el promedio de los avisos: ${formatMoney(suggestedTest, currency)}`}
+            </Button>
+          )}
+        </div>
       </section>
 
       <section className="space-y-4">
         <Heading level={4}>La propiedad</Heading>
+        {swotTools}
         <div className={G2}>
           <AreaField
             label="A favor" hint="Uno por renglón." placeholder={'Categoría del edificio\nDos baños'}

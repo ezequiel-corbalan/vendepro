@@ -114,7 +114,7 @@ export class ExtractComparableFromUrlUseCase {
     return {
       ...fields,
       zonaprop_url: parsed.toString(),
-      ...(input.operation === 'alquiler' && page.imageUrl ? { image_url: page.imageUrl } : {}),
+      ...(page.imageUrl ? { image_url: page.imageUrl } : {}),
     }
   }
 }

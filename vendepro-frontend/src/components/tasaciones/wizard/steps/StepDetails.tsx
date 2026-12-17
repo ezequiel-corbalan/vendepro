@@ -5,14 +5,18 @@ import { Field, Input, Textarea } from '@/components/ui/Input'
 interface Props {
   details: WizardState['details']
   onPatchDetails: (patch: Partial<WizardState['details']>) => void
+  /** Ayudas para completar cada parte (notas → FODA, comparables → precios). */
+  swotTools?: React.ReactNode
+  priceTools?: React.ReactNode
 }
 
-export function StepDetails({ details, onPatchDetails }: Props) {
+export function StepDetails({ details, onPatchDetails, swotTools, priceTools }: Props) {
   return (
     <div className="space-y-8">
       {/* SWOT */}
       <section className="space-y-4">
         <h3 className="text-base font-semibold text-ink">Análisis FODA</h3>
+        {swotTools}
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           {(
             [
@@ -36,6 +40,7 @@ export function StepDetails({ details, onPatchDetails }: Props) {
       {/* Prices */}
       <section className="space-y-4">
         <h3 className="text-base font-semibold text-ink">Valuación</h3>
+        {priceTools}
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           <Field label="Precio sugerido (USD)">
             <Input

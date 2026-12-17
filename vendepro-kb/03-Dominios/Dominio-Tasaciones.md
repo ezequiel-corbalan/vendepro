@@ -155,3 +155,17 @@ Según memoria del proyecto: **creación de tasaciones es desktop-first**, **lan
 - [[Dominio-Propiedades]] — la tasación puede convertirse en captación
 - [[Dominio-Usuarios-Org]] — `org_variables` se usan en templates
 - [[Frontend-editor-tasaciones]]
+
+## Carga exprés (17-dic-2026, rama sin mergear)
+
+`/tasaciones/nueva` abre con **todo en una pantalla**, para venta y alquiler. "Paso a paso" sigue a un clic y comparte lo cargado (`WizardShell`, `wizard/express/`). Acepta `?property_id=`, `?lead_id=` y `?template=`. Editar una tasación guardada usa los pasos de siempre.
+
+- **Comparables propios**: `GET /appraisals/crm-comparables` une `sold_properties` con las propiedades del CRM en etapa `vendida` y las ordena en `domain/rules/crm-comparables.ts` (barrio, superficie, ambientes, fecha; descarta otro tipo y más de 50% de diferencia de metros). En alquiler, propiedades publicadas, reservadas o alquiladas. Siempre por `org_id`.
+- **Cierre real sólo con dato cargado**: sale de `properties.sold_price` / `sold_date`. Una vendida sin precio de venta entra como publicación. Antes se usaba el precio publicado como cierre y `updated_at` como fecha.
+- **Dirección aproximada** en el informe ("Calle al 2500"): la altura exacta de una operación ajena no se publica.
+- **Links juntos** (`shared/ListingIntake.tsx`): portales y `/propiedades/<id>` de este CRM en la misma caja. El link interno no se guarda.
+- **Precios**: USD/m², mediana y valor base los calcula el código (`lib/sale-appraisal-math.ts`, misma regla que `suggest-appraisal-pricing.ts`). Si la IA no responde, se propone sólo el valor sugerido.
+- **FODA**: `POST /draft-appraisal-swot` (api-ai) redacta desde las notas de la visita. No pisa lo que escribió el asesor y descarta ítems con huecos.
+- **Publicar** queda frenado si falta dirección, precio sugerido o datos en un comparable.
+
+Pendiente: indicadores de mercado sin valor se publican con guiones; `comparables_list` muestra la misma lista en "publicados" y "vendidos"; la foto del comparable ya se guarda en venta pero el informe no la muestra.

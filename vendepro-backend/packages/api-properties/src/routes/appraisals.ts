@@ -4,6 +4,7 @@ import {
   D1AppraisalTemplateRepository,
   D1TemplateBlockRepository,
   D1AppraisalPdfRepository,
+  D1CrmComparableRepository,
   D1OrgVariableRepository,
   CryptoIdGenerator,
   fireMarketingEvent,
@@ -21,6 +22,8 @@ import {
   AddAppraisalComparableUseCase,
   UpdateAppraisalComparableUseCase,
   RemoveAppraisalComparableUseCase,
+  SuggestCrmComparablesUseCase,
+  GetCrmComparableUseCase,
   SyncTemplateSnapshotUseCase,
   SetBlockOverridesUseCase,
   GenerateAppraisalPdfUseCase,
@@ -206,6 +209,31 @@ export function registerAppraisalRoutes(app: Hono<{ Bindings: Env } & AuthVars>)
     const useCase = new RemoveAppraisalComparableUseCase(repo)
     await useCase.execute(id ?? '')
     return c.json({ success: true })
+  })
+
+  // Comparables que la inmobiliaria ya tiene: cierres reales y propiedades del
+  // CRM, ordenados por parecido. Los ve todo el equipo, como el inventario; la
+  // respuesta no lleva datos del propietario.
+  app.get('/appraisals/crm-comparables', async (c) => {
+    const q = c.req.query()
+    const n = (v: string | undefined) => (Number(v) > 0 ? Number(v) : null)
+    const useCase = new SuggestCrmComparablesUseCase(new D1CrmComparableRepository(c.env.DB))
+    return c.json(await useCase.execute({
+      orgId: c.get('orgId'),
+      operation: q.operation === 'alquiler' ? 'alquiler' : 'venta',
+      neighborhood: q.neighborhood ?? null,
+      property_type: q.property_type ?? null,
+      covered_area: n(q.covered_area),
+      total_area: n(q.total_area),
+      rooms: n(q.rooms),
+      exclude_property_id: q.exclude_property_id ?? null,
+    }))
+  })
+
+  app.get('/appraisals/crm-comparables/:propertyId', async (c) => {
+    const useCase = new GetCrmComparableUseCase(new D1CrmComparableRepository(c.env.DB))
+    const found = await useCase.execute(c.get('orgId'), c.req.param('propertyId'))
+    return found ? c.json(found) : c.json({ error: 'No encontramos esa propiedad en el CRM.' }, 404)
   })
 
   app.post('/appraisals/:id/sync-template', async (c) => {

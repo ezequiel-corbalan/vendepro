@@ -1,8 +1,9 @@
 'use client'
 import { useReducer } from 'react'
 import type {
-  AppraisalBlockType, AppraisalComparable, AppraisalCurrency, AppraisalOperationType, AppraisalRentalData, BlockOverrides,
+  AppraisalBlockType, AppraisalCurrency, AppraisalOperationType, AppraisalRentalData, BlockOverrides,
 } from '../renderer/types'
+import type { ComparableRowData } from '../shared/crm-comparables'
 
 export interface CustomBlock {
   type: AppraisalBlockType
@@ -44,7 +45,7 @@ export interface WizardState {
     expected_close_price?: number | null
     usd_per_m2?: number | null
   }
-  comparables: (Omit<AppraisalComparable, 'id' | 'appraisal_id' | 'sort_order'> & { sort_order?: number })[]
+  comparables: ComparableRowData[]
   blockOverrides: BlockOverrides
   /**
    * Bloques elegidos por el usuario cuando arranca "desde cero" (sin template).

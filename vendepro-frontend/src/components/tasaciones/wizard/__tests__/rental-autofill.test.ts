@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest'
 import { wizardReducer, initialState } from '../use-wizard-form'
 import { defaultsFromTemplate, fillFromFicha, fillFromProperty } from '../rental/use-rental-autofill'
-import { parseListingUrls, rowFromListing } from '../rental/RentalListingIntake'
+import { parseListingUrls, rowFromListing } from '../../shared/ListingIntake'
 
 vi.mock('@/lib/api', () => ({ apiFetch: vi.fn(), getApiBase: () => '' }))
 

@@ -199,3 +199,30 @@ export interface AppraisalPricingResult {
 export interface AppraisalPricingSuggester {
   suggestAppraisalPricing(ctx: AppraisalPricingContext): Promise<AppraisalPricingResult>
 }
+
+// ── FODA de la tasación ──────────────────────────────────────────
+
+export interface AppraisalSwotContext {
+  operation: 'venta' | 'alquiler'
+  notes: string
+  property: {
+    neighborhood: string | null
+    property_type: string | null
+    covered_area: number | null
+    total_area: number | null
+    rooms: number | null
+    age_years: number | null
+  }
+}
+
+/** Un ítem por idea. Un cuadrante sin sustento vuelve vacío. */
+export interface AppraisalSwot {
+  strengths: string[]
+  weaknesses: string[]
+  opportunities: string[]
+  threats: string[]
+}
+
+export interface AppraisalSwotWriter {
+  draftAppraisalSwot(ctx: AppraisalSwotContext): Promise<AppraisalSwot>
+}
