@@ -18,6 +18,10 @@ import {
   RentalValueForm, RentalStrategyForm, RentalMetricsForm, RentalConditionsForm, RentalDefaultsForm,
   NumberedStepsForm, ShowcaseExtrasForm,
 } from './block-forms/RentalBlockForms'
+import {
+  SaleValueForm, SaleComparablesForm, SaleMarketForm, SaleFunnelForm, SaleHistoryForm, SaleZoneForm, SaleConditionsForm,
+} from './block-forms/SaleReportForms'
+import { blockLayout } from '@/lib/sale-report'
 
 interface Props {
   block: TemplateBlock
@@ -43,6 +47,16 @@ export function BlockForm({ block, override, onPatch, context, compact }: Props)
         </div>
       )}
       {(() => {
+        // Venta con diseño para imprimir: mismos tipos de bloque, otros campos.
+        if (blockLayout(block.data)) switch (block.type) {
+          case 'price_projection': return <SaleValueForm {...props} />
+          case 'comparables_list': return <SaleComparablesForm {...props} />
+          case 'market_stats': return <SaleMarketForm {...props} />
+          case 'funnel_chart': return <SaleFunnelForm {...props} />
+          case 'notary_charts': return <SaleHistoryForm {...props} />
+          case 'zone_map': return <SaleZoneForm {...props} />
+          case 'work_conditions': return <SaleConditionsForm {...props} />
+        }
         switch (block.type) {
           case 'cover': return <CoverForm {...props} />
           case 'proposal_commercial': return <ProposalCommercialForm {...props} />

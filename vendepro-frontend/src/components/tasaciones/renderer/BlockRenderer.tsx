@@ -34,6 +34,7 @@ import { RentalMetricsBlock } from './blocks/rental/RentalMetricsBlock'
 import { RentalShowcaseBlock } from './blocks/rental/RentalShowcaseBlock'
 import { RentalConditionsBlock } from './blocks/rental/RentalConditionsBlock'
 import { NumberedStepsBlock } from './blocks/rental/NumberedStepsBlock'
+import { renderSaleReportBlock } from './blocks/sale'
 
 interface Props {
   block: HydratedBlock
@@ -70,7 +71,7 @@ export function BlockRenderer({ block, mode, appraisal }: Props) {
       content = <RentalShowcaseBlock data={data as any} appraisal={appraisal} attrs={attrs} />
       break
     default:
-      content = undefined
+      content = isRental ? undefined : renderSaleReportBlock(block, appraisal, attrs)
   }
   if (content !== undefined) return content
 

@@ -12,7 +12,7 @@ interface Props { data: any; onPatch: (p: Record<string, unknown>) => void }
 
 type FieldDef = { key: string; placeholder: string; kind?: 'text' | 'number' | 'textarea' }
 
-function ItemsEditor({
+export function ItemsEditor({
   label, items, fields, max, onChange,
 }: {
   label: string
@@ -68,7 +68,7 @@ function ItemsEditor({
 }
 
 /** Lista de textos, uno por renglón. */
-function LinesField({ label, hint, value, onChange }: { label: string; hint?: string; value: string[]; onChange: (v: string[]) => void }) {
+export function LinesField({ label, hint, value, onChange }: { label: string; hint?: string; value: string[]; onChange: (v: string[]) => void }) {
   // Lo tipeado se muestra tal cual: si se mostrara la lista ya limpia, apretar
   // Enter no haría nada y no se podría agregar un renglón.
   const [raw, setRaw] = useState(() => (value ?? []).join('\n'))
@@ -83,7 +83,7 @@ function LinesField({ label, hint, value, onChange }: { label: string; hint?: st
   )
 }
 
-function TextField({ label, hint, value, onChange, area }: { label: string; hint?: string; value: unknown; onChange: (v: string) => void; area?: boolean }) {
+export function TextField({ label, hint, value, onChange, area }: { label: string; hint?: string; value: unknown; onChange: (v: string) => void; area?: boolean }) {
   return (
     <BlockField label={label} hint={hint}>
       {area
@@ -93,7 +93,7 @@ function TextField({ label, hint, value, onChange, area }: { label: string; hint
   )
 }
 
-function NumberField({ label, hint, value, step, onChange }: { label: string; hint?: string; value: unknown; step?: string; onChange: (v: number | undefined) => void }) {
+export function NumberField({ label, hint, value, step, onChange }: { label: string; hint?: string; value: unknown; step?: string; onChange: (v: number | undefined) => void }) {
   return (
     <BlockField label={label} hint={hint}>
       <BlockInput

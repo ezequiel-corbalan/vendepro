@@ -168,4 +168,21 @@ Según memoria del proyecto: **creación de tasaciones es desktop-first**, **lan
 - **FODA**: `POST /draft-appraisal-swot` (api-ai) redacta desde las notas de la visita. No pisa lo que escribió el asesor y descarta ítems con huecos.
 - **Publicar** queda frenado si falta dirección, precio sugerido o datos en un comparable.
 
-Pendiente: indicadores de mercado sin valor se publican con guiones; `comparables_list` muestra la misma lista en "publicados" y "vendidos"; la foto del comparable ya se guarda en venta pero el informe no la muestra.
+Las plantillas de venta anteriores siguen con sus límites (indicadores sin valor con guiones, misma lista en "publicados" y "vendidos", comparables sin foto): no se tocaron para no cambiar informes ya enviados. El diseño para imprimir los resuelve.
+
+## Informe de venta para imprimir (17-dic-2026, rama sin mergear)
+
+Tres plantillas de sistema (migración 068), genéricas y sin cifras:
+
+| Plantilla | Uso | Páginas |
+|---|---|---|
+| `sys-appraisal-venta-completa-v1` | Reunión con el propietario; el precio va casi al final | hasta 12, más si hay muchos comparables |
+| `sys-appraisal-venta-directa-v1` | WhatsApp o mail; empieza por el precio | 6 |
+| `sys-appraisal-venta-una-hoja-v1` | Imprimir y dejar en la visita | 1 |
+
+- **Se activa por bloque** con `data.layout`: `report` (hojas A4) o `sheet` (todo en una hoja). Son los mismos tipos de bloque de siempre. Sin `layout`, el bloque se dibuja como antes. Despacho en `renderer/blocks/sale/index.tsx`; cuentas en `lib/sale-report.ts`.
+- **Una página sin datos no sale** (`block-completeness.ts`): mercado, vistas, historia, zona y honorarios dependen de lo que cargue cada inmobiliaria en su copia.
+- **Cierre**: una venta sin precio de cierre dice "Cierre no informado" y no entra en la mediana de vendidas. Medianas y promedios, desde 2 casos.
+- **Zona**: los USD/m² del portal no se comparan con los de la propiedad, porque el portal divide por metros totales y la tasación por ponderados.
+- **Asesor**: aparece en estos informes. En las ventas con diseño anterior sigue sin aparecer.
+- **Carga exprés**: con estas plantillas suma foto de portada y, si la plantilla tiene `zone_map`, los valores de la zona.

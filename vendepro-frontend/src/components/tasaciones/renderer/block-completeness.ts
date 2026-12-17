@@ -20,6 +20,13 @@ import type { AppraisalContext, TemplateBlock } from './types'
 import { hasRentalMetrics } from './blocks/rental/RentalMetricsBlock'
 import { hasRentalConditions } from './blocks/rental/RentalConditionsBlock'
 import { hasNumberedStepsContent } from './blocks/rental/NumberedStepsBlock'
+import { blockLayout } from '@/lib/sale-report'
+import { proposalItems } from './blocks/sale/SaleProposalBlock'
+import { hasSaleMarket } from './blocks/sale/SaleMarketBlock'
+import { hasSaleFunnel } from './blocks/sale/SaleFunnelBlock'
+import { hasSaleHistory } from './blocks/sale/SaleHistoryBlock'
+import { hasSaleZone } from './blocks/sale/SaleZoneBlock'
+import { hasSaleConditions } from './blocks/sale/SaleConditionsBlock'
 
 export interface BlockCompleteness {
   complete: boolean
@@ -41,6 +48,26 @@ export function getBlockCompleteness(
 ): BlockCompleteness {
   const ok: BlockCompleteness = { complete: true, missingLabel: null }
   const missing = (label: string): BlockCompleteness => ({ complete: false, missingLabel: label })
+
+  // Diseño de venta para imprimir: una página sin datos no sale. Los bloques
+  // sin `layout` (todas las tasaciones anteriores) siguen las reglas de abajo.
+  // Se mira resolved_data para contar lo cargado en esta tasación.
+  const layout = blockLayout(block.data)
+  if (layout) {
+    const d = { ...(block.data as object), ...((block as { resolved_data?: object }).resolved_data ?? {}) } as any
+    switch (block.type) {
+      case 'cover':
+        return layout === 'report' || hasPositiveNum(appraisal.prices?.suggested) ? ok : missing('el precio sugerido')
+      case 'price_projection':
+        return hasPositiveNum(appraisal.prices?.suggested) ? ok : missing('el precio sugerido')
+      case 'proposal_commercial': return proposalItems(d).length > 0 ? ok : missing('los puntos de la propuesta')
+      case 'market_stats': return hasSaleMarket(d) ? ok : missing('cuántas propiedades se publican y se venden')
+      case 'funnel_chart': return hasSaleFunnel(d) ? ok : missing('las vistas o las etapas del aviso')
+      case 'notary_charts': return hasSaleHistory(d) ? ok : missing('los datos históricos')
+      case 'zone_map': return hasSaleZone(d) ? ok : missing('los valores de la zona')
+      case 'work_conditions': return hasSaleConditions(d) ? ok : missing('los honorarios o la documentación')
+    }
+  }
 
   switch (block.type) {
     case 'property_data':

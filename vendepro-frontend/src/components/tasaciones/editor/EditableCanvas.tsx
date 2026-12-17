@@ -16,6 +16,7 @@ import { hydrateBlocks } from '../renderer/hydrate-blocks'
 import { BlockRenderer } from '../renderer/BlockRenderer'
 import { getBlockCompleteness } from '../renderer/block-completeness'
 import { getBlockMeta } from '../renderer/block-catalog'
+import { blockLayout } from '@/lib/sale-report'
 import { FREE_BLOCK_TYPES, INLINE_STRUCTURED_TYPES, WEB_ONLY_TYPES } from '../renderer/types'
 import type { AppraisalBlockType, AppraisalContext, BlockOverrides, HydratedBlock, RenderMode, TemplateBlock } from '../renderer/types'
 import { blockDataAttrs } from '../renderer/block-utils'
@@ -112,7 +113,10 @@ export function EditableCanvas({
           {snapshot.map((block, index) => {
             const h = hydrated.find(x => x.id === block.id)
             const isFree = FREE_BLOCK_TYPES.has(block.type)
-            const isInlineStructured = INLINE_STRUCTURED_TYPES.has(block.type)
+            // Los informes para imprimir se ven en el editor como salen impresos;
+            // se editan con el botón de editar, no escribiendo encima.
+            const isPrintLayout = blockLayout(block.data) !== null || (appraisal.operation_type === 'alquiler' && block.type === 'cover')
+            const isInlineStructured = INLINE_STRUCTURED_TYPES.has(block.type) && !isPrintLayout
             const completeness = h ? getBlockCompleteness(h, appraisal) : { complete: true, missingLabel: null }
             const backgroundColor = isFree
               ? ((block.data as any).background_color ?? null)

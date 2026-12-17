@@ -59,6 +59,10 @@ export function RentalPropertyBlock({ data, appraisal, attrs }: Props) {
 
   const favor = splitLines(appraisal.swot?.strengths)
   const against = splitLines(appraisal.swot?.weaknesses)
+  // Oportunidades y riesgos se cargan sólo en venta.
+  const isRental = appraisal.operation_type === 'alquiler'
+  const chances = isRental ? [] : splitLines(appraisal.swot?.opportunities)
+  const risks = isRental ? [] : splitLines(appraisal.swot?.threats)
   const tasks = r.pre_publication_tasks ?? []
 
   return (
@@ -70,10 +74,12 @@ export function RentalPropertyBlock({ data, appraisal, attrs }: Props) {
     >
       {rows.length > 0 && <RowsTable rows={rows} />}
 
-      {(favor.length > 0 || against.length > 0) && (
+      {(favor.length > 0 || against.length > 0 || chances.length > 0 || risks.length > 0) && (
         <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
           {favor.length > 0 && <TraitsCard title="A favor" lines={favor} />}
           {against.length > 0 && <TraitsCard title="A tener en cuenta" lines={against} />}
+          {chances.length > 0 && <TraitsCard title="Oportunidades" lines={chances} />}
+          {risks.length > 0 && <TraitsCard title="Riesgos" lines={risks} />}
         </div>
       )}
 

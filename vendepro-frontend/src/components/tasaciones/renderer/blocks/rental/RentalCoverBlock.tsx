@@ -49,7 +49,7 @@ export function RentalCoverBlock({ data, appraisal, attrs }: Props) {
         <div className="relative z-10 -mt-8 flex flex-col gap-5 px-4 pb-8 sm:px-12 print:gap-9">
           <div className="rounded-[28px] px-6 py-8 text-white sm:px-10 sm:py-10" style={{ backgroundColor: BRAND }}>
             <h1 className="font-poppins text-3xl font-bold leading-tight sm:text-5xl">
-              {text(data.title) ?? 'Tasación de alquiler'}
+              {text(data.title) ?? (appraisal.operation_type === 'alquiler' ? 'Tasación de alquiler' : 'Tasación')}
             </h1>
             <p className="mt-5 text-lg font-medium sm:text-2xl">{addressWithUnit(appraisal)}</p>
             {facts.length > 0 && <p className="mt-2 text-sm sm:text-base">{facts.join(' · ')}</p>}

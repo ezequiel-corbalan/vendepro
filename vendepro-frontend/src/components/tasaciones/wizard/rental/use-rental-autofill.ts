@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { apiFetch } from '@/lib/api'
+import { usesSaleReport } from '@/lib/sale-report'
 import { getTemplate } from '../../shared/api'
 import type { AppraisalRentalData, TemplateBlock } from '../../renderer/types'
 import type { AutofillData, WizardState } from '../use-wizard-form'
@@ -86,14 +87,16 @@ export function useAppraisalAutofill({ isRental, isEditMode, state, onFill, onPa
   const usedPhoto = useRef<string | null>(null)
 
   useEffect(() => {
-    if (!isRental || !state.template_id) { setBlocks([]); return }
+    if (!state.template_id) { setBlocks([]); return }
     let cancelled = false
     getTemplate(state.template_id)
       .then((t) => {
         if (cancelled) return
         const list = (t?.blocks ?? []) as TemplateBlock[]
-        setBlocks(list)
-        if (!isEditMode) onFill({ rental: defaultsFromTemplate(list) })
+        // En venta sólo interesan las plantillas para imprimir (portada y zona):
+        // con las demás la carga sigue igual que siempre.
+        setBlocks(isRental || usesSaleReport(list) ? list : [])
+        if (isRental && !isEditMode) onFill({ rental: defaultsFromTemplate(list) })
       })
       .catch(() => { /* sin plantilla no hay valores por defecto: se cargan a mano */ })
     return () => { cancelled = true }
@@ -142,8 +145,12 @@ export function useAppraisalAutofill({ isRental, isEditMode, state, onFill, onPa
     onPatchOverride(coverBlock.id, { cover_image_url: photo })
   }, [coverBlock?.id, photo]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  const zoneBlock = isRental ? null : blocks.find((b) => b.type === 'zone_map') ?? null
+
   return {
     blocks,
+    zone: zoneBlock ? { ...(zoneBlock.data as Record<string, unknown>), ...(state.blockOverrides[zoneBlock.id] ?? {}) } : null,
+    patchZone: (patch: Record<string, unknown>) => { if (zoneBlock) onPatchOverride(zoneBlock.id, patch) },
     sources,
     coverUrl,
     setCover: coverBlock

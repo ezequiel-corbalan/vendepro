@@ -2,6 +2,7 @@ import type {
   TemplateBlock, HydratedBlock, AppraisalContext,
   ResolvedVars, BlockOverrides, RenderMode,
 } from './types'
+import { blockLayout } from '@/lib/sale-report'
 
 export interface HydrateInput {
   snapshot: TemplateBlock[]
@@ -53,6 +54,11 @@ export function hydrateBlocks(input: HydrateInput): HydratedBlock[] {
       if (block.type === 'numbered_steps' && data.show_agent_contact) {
         resolved.legal_text = blockData(input, 'cover')?.legal_text
       }
+    }
+
+    // Informe de venta para imprimir: la leyenda legal de la portada va también al cierre.
+    if (block.type === 'work_conditions' && blockLayout(block.data) && !resolved.legal_text) {
+      resolved.legal_text = blockData(input, 'cover')?.legal_text
     }
 
     const varsArr = Array.isArray(data.vars) ? (data.vars as string[]) : []

@@ -32,6 +32,9 @@ import { StepIndicator } from '@/components/ui/StepIndicator'
 import { PageHeader } from '@/components/ui/PageHeader'
 import { Card } from '@/components/ui/Card'
 import { Button } from '@/components/ui/Button'
+import { Field } from '@/components/ui/Input'
+import ImageUpload from '@/components/landings/ImageUpload'
+import { SaleZoneFields } from '../editor/block-forms/SaleReportForms'
 import type { WizardState } from './use-wizard-form'
 
 interface Props {
@@ -306,6 +309,11 @@ export function WizardShell({ initialTemplateId, initialLeadId, initialPropertyI
           onSetCover={autofill.setCover}
         />
       )}
+      {!isRental && autofill.setCover && (
+        <Field label="Foto de portada" hint="Si elegís una propiedad del CRM, va la suya.">
+          <ImageUpload key={autofill.coverUrl ?? 'sin-foto'} value={autofill.coverUrl ?? ''} onChange={(url) => autofill.setCover!(url || null)} />
+        </Field>
+      )}
     </StepProperty>
   )
   const comparableFields = isRental ? (
@@ -328,6 +336,7 @@ export function WizardShell({ initialTemplateId, initialLeadId, initialPropertyI
       onPatchComparable={onPatchComparable}
       onRemoveComparable={onRemoveComparable}
       onMoveComparable={onMoveComparable}
+      zone={autofill.zone ? <SaleZoneFields data={autofill.zone} onPatch={autofill.patchZone} /> : undefined}
       intake={isEditMode ? undefined : (
         <>
           {suggestions}

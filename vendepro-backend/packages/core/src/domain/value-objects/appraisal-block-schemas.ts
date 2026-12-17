@@ -6,7 +6,15 @@ import {
 } from './appraisal-block-type'
 import { BINDING_MODES, type BindingMode } from './appraisal-binding-mode'
 
+/**
+ * Diseño para imprimir (venta). 'report' = páginas A4 completas; 'sheet' = todo
+ * en una hoja. Sin este campo el bloque se dibuja como siempre.
+ */
+const LayoutField = z.enum(['report', 'sheet']).optional()
+const PointItem = z.object({ label: z.string().min(1).max(20), value: z.number() })
+
 const CoverData = z.object({
+  layout: LayoutField,
   title: z.string().max(200).optional(),
   subtitle: z.string().max(300).optional(),
   cover_image_url: z.string().url().optional().nullable(),
@@ -21,6 +29,8 @@ const CoverData = z.object({
 })
 
 const ProposalCommercialData = z.object({
+  layout: LayoutField,
+  highlight: z.string().max(300).optional(),
   title: z.string().max(200).optional(),
   subtitle: z.string().max(300).optional(),
   items: z.array(z.object({
@@ -31,6 +41,7 @@ const ProposalCommercialData = z.object({
 })
 
 const ServicesGridData = z.object({
+  layout: LayoutField,
   title: z.string().max(200).optional(),
   services: z.array(z.object({ icon: z.string().max(40).optional(), label: z.string().min(1).max(120) })).max(12),
   portals_logos: z.array(z.string().url()).max(8).optional(),
@@ -47,11 +58,25 @@ const ServicesGridData = z.object({
 })
 
 const MarketStatsData = z.object({
+  layout: LayoutField,
+  subtitle: z.string().max(300).optional(),
+  published_count: z.number().int().positive().optional(),
+  sold_count: z.number().int().positive().optional(),
+  sold_period: z.string().max(60).optional(),
+  quality_title: z.string().max(120).optional(),
+  quality: z.array(z.object({ label: z.string().min(1).max(60), pct: z.number().min(0).max(100) })).max(5).optional(),
+  note: z.string().max(500).optional(),
+  source_label: z.string().max(160).optional(),
   title: z.string().max(200).optional(),
   vars: z.array(z.string().regex(/^[a-zA-Z][a-zA-Z0-9_.]*$/)).max(8),
 })
 
 const FunnelChartData = z.object({
+  layout: LayoutField,
+  subtitle: z.string().max(300).optional(),
+  body: z.string().max(800).optional(),
+  ranges_title: z.string().max(120).optional(),
+  highlight: z.string().max(400).optional(),
   title: z.string().max(200).optional(),
   funnel: z.array(z.object({ label: z.string(), value: z.number() })).max(10),
   ranges: z.array(z.object({ label: z.string(), from: z.number(), to: z.number(), color: z.string().optional() })).max(6).optional(),
@@ -65,12 +90,22 @@ const MethodologyData = z.object({
 })
 
 const NotaryChartsData = z.object({
+  layout: LayoutField,
+  subtitle: z.string().max(300).optional(),
+  charts: z.array(z.object({
+    title: z.string().min(1).max(160),
+    unit: z.string().max(60).optional(),
+    points: z.array(PointItem).max(60),
+  })).max(2).optional(),
+  note: z.string().max(500).optional(),
+  source_label: z.string().max(160).optional(),
   title: z.string().max(200).optional(),
   chart_1_var: z.string().optional(),
   chart_2_var: z.string().optional(),
 })
 
 const PropertyDataData = z.object({
+  layout: LayoutField,
   title: z.string().max(200).optional(),
   source: z.literal('appraisal.*').optional(),
 })
@@ -81,27 +116,45 @@ const SwotData = z.object({
 })
 
 const ZoneMapData = z.object({
+  layout: LayoutField,
+  min_price: z.number().optional().nullable(),
+  median_price: z.number().optional().nullable(),
+  avg_price: z.number().optional().nullable(),
+  avg_area: z.number().optional().nullable(),
+  source_label: z.string().max(160).optional(),
   title: z.string().max(200).optional(),
   map_image_url: z.string().url().optional().nullable(),
   neighborhood_name: z.string().optional(),
-  min_m2_price: z.number().optional(),
-  avg_m2_price: z.number().optional(),
-  median_m2_price: z.number().optional(),
-  published_count: z.number().int().nonnegative().optional(),
+  min_m2_price: z.number().optional().nullable(),
+  avg_m2_price: z.number().optional().nullable(),
+  median_m2_price: z.number().optional().nullable(),
+  published_count: z.number().int().nonnegative().optional().nullable(),
 })
 
 const ComparablesListData = z.object({
+  layout: LayoutField,
+  subtitle: z.string().max(300).optional(),
   title: z.string().max(200).optional(),
   source: z.literal('appraisal.comparables').optional(),
   variant: z.enum(['published', 'reserved']),
 })
 
 const PriceProjectionData = z.object({
+  layout: LayoutField,
+  subtitle: z.string().max(300).optional(),
+  trial_days: z.number().int().positive().max(365).optional(),
+  close_days: z.number().int().positive().max(730).optional(),
   title: z.string().max(200).optional(),
   source: z.literal('appraisal.prices').optional(),
 })
 
 const WorkConditionsData = z.object({
+  layout: LayoutField,
+  subtitle: z.string().max(300).optional(),
+  fee_note: z.string().max(400).optional(),
+  docs_title: z.string().max(120).optional(),
+  lines: z.array(z.string().min(1).max(160)).max(6).optional(),
+  show_agent_contact: z.boolean().optional(),
   title: z.string().max(200).optional(),
   honorarios_pct: z.number().min(0).max(100).optional(),
   exclusividad_dias: z.number().int().min(0).max(365).optional(),

@@ -29,7 +29,7 @@ export function CoverForm({ data, onPatch }: Props) {
           allowPropertyPicker
         />
       </div>
-      <BlockField label="Leyenda legal" hint="Matrícula y colegio. Se muestra al pie de la portada del informe de alquiler.">
+      <BlockField label="Leyenda legal" hint="Matrícula y colegio. Se muestra al pie de la portada en los informes para imprimir.">
         <BlockTextarea rows={2} value={data.legal_text ?? ''} onChange={e => onPatch({ legal_text: e.target.value })} />
       </BlockField>
     </div>

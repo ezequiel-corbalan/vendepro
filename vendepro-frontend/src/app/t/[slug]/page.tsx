@@ -3,6 +3,7 @@ import { notFound } from 'next/navigation'
 import PublicAppraisalShell from '@/components/tasaciones/legacy/PublicAppraisalShell'
 import { TemplateRenderer } from '@/components/tasaciones/renderer/TemplateRenderer'
 import type { AppraisalContext, TemplateBlock, BlockOverrides, ResolvedVars } from '@/components/tasaciones/renderer/types'
+import { usesSaleReport } from '@/lib/sale-report'
 import GtmScript from '@/components/marketing/GtmScript'
 import '@/components/tasaciones/renderer/print.css'
 
@@ -15,7 +16,7 @@ function parseJson<T>(v: unknown): T | null {
   return null
 }
 
-function buildAppraisalContext(data: any): AppraisalContext {
+function buildAppraisalContext(data: any, showAgent: boolean): AppraisalContext {
   const a = data.appraisal
   const isRental = a.operation_type === 'alquiler'
 
@@ -57,9 +58,9 @@ function buildAppraisalContext(data: any): AppraisalContext {
     rental: isRental ? (a.rental ?? null) : null,
     contact_name: a.contact_name ?? null,
     created_at: a.created_at ?? null,
-    // El asesor sólo entra al informe de alquiler (portada y cierre). En venta
-    // se deja como estaba (sin asesor) para que el informe no cambie.
-    agent: isRental && data.agent?.name
+    // El asesor entra al informe de alquiler y al de venta para imprimir. En las
+    // ventas anteriores se deja como estaba (sin asesor) para que no cambien.
+    agent: showAgent && data.agent?.name
       ? {
           name: data.agent.name,
           phone: data.agent.phone ?? null,
@@ -119,7 +120,7 @@ export default async function PublicTasacionPage({
 
   if (hasTemplate) {
     const overrides = parseJson<BlockOverrides>(data.appraisal.block_overrides_json) ?? {}
-    const appraisal = buildAppraisalContext(data)
+    const appraisal = buildAppraisalContext(data, data.appraisal.operation_type === 'alquiler' || usesSaleReport(snapshot))
     const resolvedVars = (data.resolved_vars as ResolvedVars | undefined) ?? {}
     return (
       <>

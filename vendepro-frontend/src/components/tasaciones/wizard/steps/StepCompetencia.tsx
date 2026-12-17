@@ -1,6 +1,7 @@
 'use client'
 import type { WizardState } from '../use-wizard-form'
 import { ComparablesSection, type ComparableItem } from '../../shared/ComparablesSection'
+import { Heading, Text } from '@/components/ui/Typography'
 import type { ComparableData } from '../../shared/ComparableCard'
 
 type ComparableRow = WizardState['comparables'][number]
@@ -13,6 +14,8 @@ interface Props {
   onMoveComparable: (index: number, delta: -1 | 1) => void
   /** Comparables propios para tildar y carga en lote. Va arriba de la lista. */
   intake?: React.ReactNode
+  /** Valores de la zona, si la plantilla los publica. */
+  zone?: React.ReactNode
 }
 
 /** Comparable "vacío" para extender con un nuevo data — el row se completa al pisar onAdd. */
@@ -41,6 +44,7 @@ export function StepCompetencia({
   onRemoveComparable,
   onMoveComparable,
   intake,
+  zone,
 }: Props) {
   // En el wizard usamos el índice como key (la lista solo vive en memoria).
   const items: ComparableItem<number>[] = comparables.map((c, i) => ({ ...c, key: i }))
@@ -67,6 +71,16 @@ export function StepCompetencia({
         onMove={(index, delta) => onMoveComparable(index, delta)}
         hideHint
       />
+
+      {zone && (
+        <section className="space-y-3">
+          <header>
+            <Heading level={4}>Tu zona (opcional)</Heading>
+            <Text size="sm" tone="muted">Los valores de publicación del barrio. Sin datos, esa página no sale.</Text>
+          </header>
+          {zone}
+        </section>
+      )}
     </div>
   )
 }
