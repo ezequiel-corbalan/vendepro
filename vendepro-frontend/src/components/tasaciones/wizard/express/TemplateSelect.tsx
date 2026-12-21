@@ -18,6 +18,15 @@ export function pickTemplate(list: Array<{ id: string; is_system?: boolean }>, l
   return (list.find((t) => t.id === last) ?? list.find((t) => !t.is_system) ?? list[0])?.id ?? null
 }
 
+/**
+ * Al elegir plantilla, la copia de la inmobiliaria reemplaza a la de sistema de
+ * la que salió: si no, la misma plantilla aparece dos veces en la lista.
+ */
+export function withoutReplacedSystem<T extends { id: string; is_system?: boolean; parent_template_id?: string | null }>(list: T[]): T[] {
+  const replaced = new Set(list.map((t) => t.parent_template_id).filter(Boolean))
+  return list.filter((t) => !(t.is_system && replaced.has(t.id)))
+}
+
 const opOf = (t: any): AppraisalOperationType => (t.operation_type === 'alquiler' ? 'alquiler' : 'venta')
 
 interface Props {
@@ -35,7 +44,7 @@ export function TemplateSelect({ operation, selectedId, onSelect, onSetOperation
   const list = (all ?? []).filter((t) => opOf(t) === operation)
 
   useEffect(() => {
-    listTemplates({ active: true }).then(setAll).catch(() => setError(true))
+    listTemplates({ active: true }).then((l) => setAll(withoutReplacedSystem(l))).catch(() => setError(true))
   }, [])
 
   useEffect(() => {

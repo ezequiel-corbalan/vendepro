@@ -172,19 +172,21 @@ Las plantillas de venta anteriores siguen con sus límites (indicadores sin valo
 
 ## Informe de venta para imprimir (17-dic-2026, rama sin mergear)
 
-Tres plantillas de sistema (migración 068), genéricas y sin cifras:
+Dos plantillas de sistema (migración 068), genéricas y sin cifras. "Una hoja" se sacó como plantilla el 21-dic-2026 por pedido de Gastón; el diseño (`layout: 'sheet'` en la portada) sigue en el código:
 
 | Plantilla | Uso | Páginas |
 |---|---|---|
 | `sys-appraisal-venta-completa-v1` | Reunión con el propietario; el precio va casi al final | hasta 12, más si hay muchos comparables |
 | `sys-appraisal-venta-directa-v1` | WhatsApp o mail; empieza por el precio | 6 |
-| `sys-appraisal-venta-una-hoja-v1` | Imprimir y dejar en la visita | 1 |
 
 - **Se activa por bloque** con `data.layout`: `report` (hojas A4) o `sheet` (todo en una hoja). Son los mismos tipos de bloque de siempre. Sin `layout`, el bloque se dibuja como antes. Despacho en `renderer/blocks/sale/index.tsx`; cuentas en `lib/sale-report.ts`.
 - **Una página sin datos no sale** (`block-completeness.ts`): mercado, vistas, historia, zona y honorarios dependen de lo que cargue cada inmobiliaria en su copia.
 - **Cierre**: una venta sin precio de cierre dice "Cierre no informado" y no entra en la mediana de vendidas. Medianas y promedios, desde 2 casos.
 - **Zona**: los USD/m² del portal no se comparan con los de la propiedad, porque el portal divide por metros totales y la tasación por ponderados.
 - **Asesor**: aparece en estos informes. En las ventas con diseño anterior sigue sin aparecer.
+- **Plantillas anteriores ocultas** (21-dic-2026): la 068 pone `active = 0` a Casa, Departamento, Terreno, Corporativo, Light y Demo. No se borran: las tasaciones guardan su copia. Para volver a ofrecer una, `active = 1` (no hay botón).
+- **Sin duplicados al elegir**: si la inmobiliaria tiene una copia (`parent_template_id`), la de sistema no aparece en los selectores (`withoutReplacedSystem`); en Configuración → Plantillas se ven las dos.
+- **Modelo**: queda elegida la última que usó la persona; si no, la primera propia (Completa); si no, la primera de sistema.
 - **Carga exprés**: con estas plantillas suma foto de portada y, si la plantilla tiene `zone_map`, los valores de la zona.
 
 ## Extensión de Chrome "Sumar a la tasación" (21-dic-2026, rama sin mergear)

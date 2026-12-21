@@ -1,6 +1,7 @@
 'use client'
 import { useEffect, useRef, useState } from 'react'
 import { Plus } from 'lucide-react'
+import { withoutReplacedSystem } from '../express/TemplateSelect'
 import { listTemplates } from '../../shared/api'
 import { OptionCard } from '@/components/ui/OptionCard'
 import { Alert } from '@/components/ui/Alert'
@@ -35,7 +36,8 @@ export function StepTemplate({ selectedId, onSelect, operation, onSetOperation }
     setLoading(true)
     setError(null)
     listTemplates({ active: true, operation_type: operation })
-      .then((list) => {
+      .then((raw) => {
+        const list = withoutReplacedSystem(raw)
         setTemplates(list)
         if (autoPick.current && operation === 'alquiler' && list.length > 0) {
           onSelect((list.find((t) => !t.is_system) ?? list[0]).id)

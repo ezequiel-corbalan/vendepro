@@ -8,7 +8,7 @@ import { CrmSuggestions } from '../../shared/CrmSuggestions'
 import { mapPropertyToComparable } from '../../shared/PropertiesPickerModal'
 import { expressChecks } from '../express/express-checks'
 import { mergeDraft } from '../express/SwotDraft'
-import { pickTemplate } from '../express/TemplateSelect'
+import { pickTemplate, withoutReplacedSystem } from '../express/TemplateSelect'
 import { initialState } from '../use-wizard-form'
 import { ComparablesListBlock } from '../../renderer/blocks/ComparablesListBlock'
 
@@ -125,5 +125,13 @@ describe('pantalla exprés', () => {
     expect(pickTemplate(list, 's')).toBe('s')
     expect(pickTemplate(list, 'borrada')).toBe('o')
     expect(pickTemplate([], null)).toBeNull()
+  })
+
+  it('la copia de la inmobiliaria reemplaza en la lista a la plantilla de sistema de la que salió', () => {
+    const all = [
+      { id: 'sys-completa', is_system: true }, { id: 'sys-directa', is_system: true },
+      { id: 'org-completa', is_system: false, parent_template_id: 'sys-completa' },
+    ]
+    expect(withoutReplacedSystem(all).map((t) => t.id)).toEqual(['sys-directa', 'org-completa'])
   })
 })

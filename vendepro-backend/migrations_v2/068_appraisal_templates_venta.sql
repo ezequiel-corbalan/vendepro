@@ -1,7 +1,7 @@
--- Migration 068 — Seeds 3 system appraisal templates de VENTA para imprimir.
+-- Migration 068 — Seeds 2 system appraisal templates de VENTA para imprimir
+-- y oculta de la lista las plantillas de venta anteriores.
 --   · Completa: para la reunión; el precio va al final.
 --   · Directa: para mandar por WhatsApp o mail; empieza por el precio.
---   · Una hoja: para imprimir y dejar en la visita.
 --
 -- Son genéricas: no traen cifras ni datos de ninguna inmobiliaria. Los datos de
 -- mercado, honorarios y contacto institucional los carga cada organización en su
@@ -52,15 +52,16 @@ VALUES (
   1, NULL, 1, 12, '2026-12-17T00:00:00Z', '2026-12-17T00:00:00Z', 'venta'
 );
 
-INSERT OR IGNORE INTO appraisal_templates
-  (id, org_id, agent_id, kind, name, description, preview_image_url, blocks_json, is_system, parent_template_id, active, sort_order, created_at, updated_at, operation_type)
-VALUES (
-  'sys-appraisal-venta-una-hoja-v1', NULL, NULL, 'custom',
-  'Venta — Una hoja',
-  'Para imprimir y dejar en la visita: valor, comparables y contacto en una sola hoja.',
-  NULL,
-  '[
-    {"id": "b-sheet", "type": "cover", "binding_mode": "tasacion", "include_in_pdf": true, "sort_order": 0, "data": {"layout": "sheet", "title": "Tasación"}}
-  ]',
-  1, NULL, 1, 13, '2026-12-17T00:00:00Z', '2026-12-17T00:00:00Z', 'venta'
+-- Las plantillas de venta anteriores dejan de ofrecerse al crear una tasación.
+-- No se borran: las tasaciones hechas con ellas guardan su propia copia y se ven
+-- igual. Para volver a ofrecer una, poner active = 1.
+UPDATE appraisal_templates
+SET active = 0, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+WHERE org_id IS NULL AND id IN (
+  'sys-appraisal-casa-v1',
+  'sys-appraisal-depto-v1',
+  'sys-appraisal-terreno-v1',
+  'sys-appraisal-corp-v1',
+  'sys-appraisal-light-v1',
+  'sys-appraisal-demo-completo-v1'
 );

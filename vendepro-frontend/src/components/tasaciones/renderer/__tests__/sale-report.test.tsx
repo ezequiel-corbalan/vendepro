@@ -9,7 +9,9 @@ import { MOCK_APPRAISAL } from '../../admin/MOCK_APPRAISAL'
 
 // Las plantillas de sistema reales, leídas de la migración que las siembra.
 const sql = readFileSync(resolve(process.cwd(), '../vendepro-backend/migrations_v2/068_appraisal_templates_venta.sql'), 'utf8').split('\r\n').join('\n')
-const [COMPLETA, DIRECTA, HOJA] = sql.split("'[\n").slice(1).map((part) => JSON.parse(('[\n' + part.slice(0, part.indexOf("\n  ]'") + 4)).split("''").join("'"))) as TemplateBlock[][]
+const [COMPLETA, DIRECTA] = sql.split("'[\n").slice(1).map((part) => JSON.parse(('[\n' + part.slice(0, part.indexOf("\n  ]'") + 4)).split("''").join("'"))) as TemplateBlock[][]
+// "Una hoja" no se ofrece como plantilla de sistema; el diseño sigue disponible en la portada.
+const HOJA = [{ id: 'b-sheet', type: 'cover', binding_mode: 'tasacion', include_in_pdf: true, sort_order: 0, data: { layout: 'sheet', title: 'Tasación' } }] as unknown as TemplateBlock[]
 
 const base = MOCK_APPRAISAL.comparables![0]
 const pub = (i: number) => ({ ...base, id: `p${i}`, address: `Publicada ${i}`, image_url: i % 2 ? 'https://fotos.test/a.jpg' : null })
@@ -31,7 +33,8 @@ function expectNoHoles(text: string) {
 describe('plantillas de venta para imprimir', () => {
   it('son genéricas: sin cifras ni datos de ninguna inmobiliaria', () => {
     expect(sql).not.toMatch(/marcela|genta|3906|deinmobiliarios|107\.?500|honorarios_pct|exclusividad_dias/i)
-    expect([COMPLETA.length, DIRECTA.length, HOJA.length]).toEqual([12, 6, 1])
+    expect([COMPLETA.length, DIRECTA.length]).toEqual([12, 6])
+    expect(sql.split('INSERT OR IGNORE')).toHaveLength(3)
   })
   it.each([['completa', COMPLETA], ['directa', DIRECTA], ['una hoja', HOJA]])('%s: completa o vacía, nunca muestra huecos', (_n, blocks) => {
     for (const a of [FULL, EMPTY]) expectNoHoles(show(blocks, a).text)
