@@ -186,3 +186,15 @@ Tres plantillas de sistema (migración 068), genéricas y sin cifras:
 - **Zona**: los USD/m² del portal no se comparan con los de la propiedad, porque el portal divide por metros totales y la tasación por ponderados.
 - **Asesor**: aparece en estos informes. En las ventas con diseño anterior sigue sin aparecer.
 - **Carga exprés**: con estas plantillas suma foto de portada y, si la plantilla tiene `zone_map`, los valores de la zona.
+
+## Extensión de Chrome "Sumar a la tasación" (21-dic-2026, rama sin mergear)
+
+Carpeta `vendepro-extension/` (Manifest V3, sin build). Resuelve que los portales bloquean la lectura desde el worker: el aviso se abre en el Chrome del usuario.
+
+- **Circuito**: la caja de links (`ListingIntake`) pregunta por `postMessage` si la extensión está (`shared/listing-extension.ts`). Si está, `bridge.js` pasa el pedido a `background.js`, que abre el aviso en una pestaña de fondo, lee texto, datos estructurados y foto (`og:image`), y la cierra. La página manda eso a `POST /extract-comparable-url` como `pageText` y `pageImageUrl`, y el caso de uso no baja la página.
+- **Sin extensión** todo sigue como antes (lo baja el worker; si bloquea, captura).
+- **Lista de portales**: la misma del backend, repetida en `manifest.json` y `background.js`. Un test de core falla si dejan de coincidir. El backend la valida igual aunque el texto venga de la extensión.
+- **Verificación del portal**: si la página trae menos de 400 caracteres, la pestaña pasa adelante y se esperan 30 s a que la persona la resuelva. Un 403/429 o 404/410 se informa sin pasar por la IA.
+- **Instalación**: manual ("Cargar descomprimida"), ver `vendepro-extension/README.md`. No está en la Chrome Web Store.
+- **No cubre**: el wizard de reportes (`reportes/nuevo`), que llama al endpoint por su cuenta; celular; captura de pantalla del aviso.
+- **Probado** (Chrome 159, perfil temporal): Zonaprop devuelve aviso y foto en ~5 s; Argenprop pidió verificación en ese perfil.

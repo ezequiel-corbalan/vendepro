@@ -9,7 +9,16 @@ export interface ExtractComparableFromUrlInput {
   url: string
   /** 'alquiler' lee monto y moneda tal cual están publicados. Default: venta. */
   operation?: ListingOperation
+  /**
+   * El aviso ya abierto en el navegador del usuario (lo manda la extensión de
+   * Chrome). Con esto no se baja la página desde el worker, que es donde los
+   * portales bloquean. La lista de portales se aplica igual.
+   */
+  page?: { text: string; imageUrl?: string | null }
 }
+
+/** Techo del texto que acepta de la extensión: el mismo que usa la lectura propia. */
+const MAX_PAGE_TEXT = 24_000
 
 /**
  * Portales cuyas URLs aceptamos.
@@ -82,7 +91,13 @@ export class ExtractComparableFromUrlUseCase {
       )
     }
 
-    const page = await this.fetcher.fetchText(parsed.toString())
+    const page = input.page
+      ? {
+          status: 'ok' as const,
+          text: String(input.page.text ?? '').slice(0, MAX_PAGE_TEXT),
+          imageUrl: /^https:\/\/\S+$/i.test(input.page.imageUrl ?? '') ? input.page.imageUrl : null,
+        }
+      : await this.fetcher.fetchText(parsed.toString())
 
     if (page.status === 'not_found') {
       throw fail('El aviso ya no está publicado o el link está mal.', 404)
@@ -97,6 +112,9 @@ export class ExtractComparableFromUrlUseCase {
       throw fail(`No se pudo abrir ${parsed.hostname}. Probá de nuevo o subí una captura.`, 502)
     }
     if (page.text.trim().length < MIN_USABLE_TEXT) {
+      if (input.page) {
+        throw fail(`${parsed.hostname} no mostró el aviso. Abrilo en tu navegador y probá de nuevo, o pegá una captura.`, 422)
+      }
       throw fail(
         `${parsed.hostname} devolvió una página sin contenido legible (carga el aviso por JavaScript). Subí una captura y la leemos igual.`,
         422,

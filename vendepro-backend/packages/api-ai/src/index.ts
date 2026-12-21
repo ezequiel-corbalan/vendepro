@@ -86,6 +86,10 @@ app.post('/extract-comparable-url', async (c) => {
     const fields = await useCase.execute({
       url: body.url ?? '',
       ...(body.operation === 'alquiler' ? { operation: 'alquiler' as const } : {}),
+      // La extensión de Chrome manda el aviso ya abierto en el navegador del usuario.
+      ...(typeof body.pageText === 'string'
+        ? { page: { text: body.pageText, imageUrl: typeof body.pageImageUrl === 'string' ? body.pageImageUrl : null } }
+        : {}),
     })
     return c.json({ fields })
   } catch (e: any) {

@@ -1,7 +1,10 @@
+import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 import { describe, it, expect, vi } from 'vitest'
 import {
   ExtractComparableFromUrlUseCase,
   isAllowedListingHost,
+  listingHostsLabel,
 } from '../../../src/application/use-cases/ai/extract-comparable-from-url'
 import type {
   ListingPageFetcher,
@@ -52,6 +55,17 @@ describe('isAllowedListingHost', () => {
     // Sufijo parecido no alcanza: tiene que ser el dominio o un subdominio real.
     expect(isAllowedListingHost('fakezonaprop.com.ar')).toBe(false)
     expect(isAllowedListingHost('zonaprop.com.ar.evil.com')).toBe(false)
+  })
+})
+
+describe('extensión de Chrome', () => {
+  it('lee los mismos portales que el backend', () => {
+    const root = fileURLToPath(new URL('../../../../../../vendepro-extension/', import.meta.url))
+    const hosts = listingHostsLabel().split(', ')
+    const manifest = JSON.parse(readFileSync(root + 'manifest.json', 'utf8'))
+    expect(manifest.host_permissions).toEqual(hosts.map((h) => `https://*.${h}/*`))
+    const background = readFileSync(root + 'background.js', 'utf8')
+    for (const h of hosts) expect(background).toContain(`'${h}'`)
   })
 })
 
@@ -132,5 +146,32 @@ describe('ExtractComparableFromUrlUseCase', () => {
     const url = 'https://www.zonaprop.com.ar/x.html'
     expect((await uc.execute({ url, operation: 'alquiler' })).image_url).toBe('https://img.test/1.jpg')
     expect((await uc.execute({ url })).image_url).toBe('https://img.test/1.jpg')
+  })
+
+  it('con el aviso abierto por la extensión no baja la página, pero respeta la lista de portales', async () => {
+    const fetcher = fetcherReturning({ status: 'blocked', text: '', httpStatus: 403 })
+    const ai = extractor()
+    const uc = new ExtractComparableFromUrlUseCase(fetcher, ai)
+    const url = 'https://www.zonaprop.com.ar/x.html'
+
+    const out = await uc.execute({ url, page: { text: LONG_TEXT, imageUrl: 'https://img.test/2.jpg' } })
+    expect(fetcher.fetchText).not.toHaveBeenCalled()
+    expect(ai.extractComparableFromText).toHaveBeenCalledWith({ text: LONG_TEXT, sourceUrl: url })
+    expect(out.zonaprop_url).toBe(url)
+    expect(out.image_url).toBe('https://img.test/2.jpg')
+
+    expect(await statusCodeOf(uc.execute({ url: 'https://evil.com/x', page: { text: LONG_TEXT } }))).toBe(400)
+  })
+
+  it('de la extensión no acepta una foto que no sea https, recorta el texto y avisa si vino vacío', async () => {
+    const ai = extractor()
+    const uc = new ExtractComparableFromUrlUseCase(fetcherReturning({ status: 'ok', text: '', httpStatus: 200 }), ai)
+    const url = 'https://www.argenprop.com/x'
+
+    const out = await uc.execute({ url, page: { text: 'a'.repeat(50_000), imageUrl: 'javascript:alert(1)' } })
+    expect(out.image_url).toBeUndefined()
+    expect(ai.extractComparableFromText.mock.calls[0][0].text).toHaveLength(24_000)
+
+    expect(await statusCodeOf(uc.execute({ url, page: { text: 'Verificando…' } }))).toBe(422)
   })
 })

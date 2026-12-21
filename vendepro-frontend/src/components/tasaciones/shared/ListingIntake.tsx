@@ -1,5 +1,5 @@
 'use client'
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ImageIcon, Link2, Plus, Sparkles } from 'lucide-react'
 import { Alert } from '@/components/ui/Alert'
 import { Button } from '@/components/ui/Button'
@@ -9,6 +9,7 @@ import { Text } from '@/components/ui/Typography'
 import {
   clipboardImageFromEvent, extractComparableFromImage, extractComparableFromUrl, type ExtractedComparable,
 } from './extract-comparable'
+import { hasListingExtension } from './listing-extension'
 import { crmPropertyIdFromUrl, readCrmComparable, type ComparableRowData } from './crm-comparables'
 import type { AppraisalCurrency, AppraisalOperationType } from '../renderer/types'
 
@@ -71,6 +72,9 @@ export function ListingIntake({ operation, currency, onAdd }: Props) {
   const [progress, setProgress] = useState<string | null>(null)
   const [errors, setErrors] = useState<string[]>([])
   const urls = parseListingUrls(raw)
+  // Con la extensión de Chrome, los avisos se abren en el navegador del usuario.
+  const [inBrowser, setInBrowser] = useState(false)
+  useEffect(() => { hasListingExtension().then(setInBrowser) }, [])
 
   const runAll = async (jobs: Job[]) => {
     const failed: string[] = []
@@ -138,7 +142,9 @@ export function ListingIntake({ operation, currency, onAdd }: Props) {
       <Text size="xs" tone="muted">
         <Sparkles className="mr-1 inline h-3 w-3" />
         {operation === 'alquiler' ? 'Leemos precio, expensas, metros, ambientes y baños. ' : 'Leemos precio, metros y antigüedad. '}
-        Si el portal no deja leer el link, pegá una captura con Ctrl+V.
+        {inBrowser
+          ? 'Cada aviso se abre un momento en tu Chrome y se cierra solo.'
+          : 'Si el portal no deja leer el link, pegá una captura con Ctrl+V.'}
       </Text>
       {errors.length > 0 && (
         <Alert tone="warning" title={errors.length === 1 ? 'Un link no se pudo leer' : `${errors.length} links no se pudieron leer`}>
