@@ -489,7 +489,7 @@ app.get('/integrations/meta/:canal', async (c) => {
     // La fila de Instagram puede existir sólo por la página de Lead Ads: sin
     // la cuenta cargada, el canal de mensajes todavía no está conectado.
     configurado: !!config.account_id,
-    enabled: integracion.enabled,
+    enabled: integracion.enabled && !config.messages_paused,
     account_id: config.account_id ?? null,
     // El token no vuelve: se guarda cifrado y sólo se reemplaza.
     tiene_token: !!integracion.credentials_encrypted,
@@ -522,16 +522,22 @@ app.put('/integrations/meta/:canal', async (c) => {
     return c.json({ error: 'Esa cuenta ya está conectada en otra inmobiliaria' }, 409)
   }
 
+  // Pausar los mensajes no puede apagar la fila cuando también recibe los
+  // formularios: se anota la pausa en la config y la fila sigue activa.
+  const configPrevia = previa ? parseConfig(previa.config_json) : {}
+  const pausado = body?.enabled === false
+  const recibeFormularios = !!configPrevia.page_id
+
   await repo.save(OrgIntegration.create({
     id: previa?.id ?? new CryptoIdGenerator().generate(),
     org_id: c.get('orgId'),
     provider,
-    name: NOMBRE_CANAL[canal],
+    name: previa?.name ?? NOMBRE_CANAL[canal],
     credentials_encrypted: credenciales,
     // La fila de Instagram la comparte la página conectada para Lead Ads
     // (`page_id`, `lead_owner_id`): pisarla entera cortaría la entrada de leads.
-    config_json: JSON.stringify({ ...(previa ? parseConfig(previa.config_json) : {}), account_id: cuenta }),
-    enabled: body?.enabled !== false,
+    config_json: JSON.stringify({ ...configPrevia, account_id: cuenta, messages_paused: pausado }),
+    enabled: !pausado || recibeFormularios,
     created_at: previa?.created_at,
   }))
   return c.json({ ok: true })

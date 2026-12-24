@@ -88,7 +88,7 @@ export async function createMessagingGateway(
   if (channel !== 'whatsapp') {
     // Instagram y Facebook van por la API oficial: el secreto es el page
     // access token de la página vinculada.
-    if (!secreto) return null
+    if (!secreto || config.messages_paused) return null
     return new MetaMessagingGateway({ pageAccessToken: secreto, apiVersion: config.api_version })
   }
 
@@ -121,6 +121,11 @@ interface WhatsAppConfig {
   page_id?: string
   /** Usuario al que se le asignan los leads de los formularios (quien conectó la página). */
   lead_owner_id?: string
+  /**
+   * Mensajes del canal en pausa. Va acá y no en `enabled` porque la fila de
+   * Instagram también recibe los formularios, que tienen que seguir entrando.
+   */
+  messages_paused?: boolean
 }
 
 export function parseConfig(raw: string | null): WhatsAppConfig {

@@ -498,7 +498,7 @@ app.post('/public/inbox/meta', async (c) => {
     const integraciones = await repoIntegraciones.findEnabledByProvider(providerDeCanal(canal)).catch(() => [])
     for (const i of integraciones) {
       const config = parseConfig(i.config_json)
-      if (config.account_id) orgPorCuenta.set(`${canal}:${config.account_id}`, i.org_id)
+      if (config.account_id && !config.messages_paused) orgPorCuenta.set(`${canal}:${config.account_id}`, i.org_id)
       if (canal !== 'instagram') continue
       if (config.account_id) orgPorPagina.set(String(config.account_id), i.org_id)
       if (config.page_id) orgPorPagina.set(String(config.page_id), i.org_id)
