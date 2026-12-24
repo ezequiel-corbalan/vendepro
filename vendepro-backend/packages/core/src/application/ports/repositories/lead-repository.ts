@@ -8,6 +8,15 @@ export interface LeadFilters {
   pipeline?: string
 }
 
+/** Lead comprador sin trabajar + la primera propiedad por la que consultó. */
+export interface NewBuyerLeadPropertyRow {
+  lead_id: string
+  assigned_to: string | null
+  property_id: string
+  property_agent_id: string | null
+  property_source: string
+}
+
 export interface LeadRepository {
   findById(id: string, orgId: string): Promise<Lead | null>
   findByOrg(orgId: string, filters?: LeadFilters): Promise<Lead[]>
@@ -35,6 +44,12 @@ export interface LeadRepository {
    * nuevas del mismo contacto suman propiedades de interés, no leads.
    */
   findOpenBuyerByContact(contactId: string, orgId: string): Promise<Lead | null>
+  /**
+   * Leads compradores en etapa `nuevo` con sus propiedades de interés, la más
+   * vieja primero (la consulta que originó el lead). Lo usa la carga de
+   * responsables para reacomodar los que todavía nadie trabajó.
+   */
+  findNewBuyerLeadsWithProperty(orgId: string): Promise<NewBuyerLeadPropertyRow[]>
   /** Lead que entró por Meta Lead Ads con ese ID. Dedup de los reintentos del webhook `leadgen`. */
   findByMetaLeadId(metaLeadId: string, orgId: string): Promise<Lead | null>
 }

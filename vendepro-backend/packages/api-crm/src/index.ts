@@ -55,7 +55,7 @@ import {
   TestWebhookUseCase, ListWebhookDeliveriesUseCase,
   SaveOrgIntegrationUseCase, GetOrgIntegrationUseCase,
   TestKitepropConnectionUseCase, SyncKitepropContactsUseCase,
-  GetKitepropAgentsUseCase, SaveAgentMapUseCase,
+  GetKitepropAgentsUseCase, SaveAgentMapUseCase, ImportPropertyResponsablesUseCase,
   GetGoogleIntegrationUseCase, ConnectGoogleCalendarUseCase,
   ImportGoogleCalendarEventsUseCase,
   DisconnectGoogleCalendarUseCase, SaveGoogleIntegrationSettingsUseCase,
@@ -1274,6 +1274,28 @@ app.put('/integrations/kiteprop/agent-map', async (c) => {
   const map = (body.map && typeof body.map === 'object') ? body.map as Record<string, string> : {}
   const useCase = new SaveAgentMapUseCase(new D1OrgIntegrationRepository(c.env.DB))
   const result = await useCase.execute({ orgId: c.get('orgId'), map })
+  return c.json(result, result.ok ? 200 : 400)
+})
+
+// Planilla de responsables: id de aviso KiteProp → agente a cargo. Los leads
+// compradores nuevos se le asignan al responsable de la propiedad consultada.
+app.put('/integrations/kiteprop/property-responsables', async (c) => {
+  const denied = requireAdmin(c); if (denied) return denied
+  const body = (await c.req.json().catch(() => ({}))) as any
+  const text = typeof body.text === 'string' ? body.text : ''
+  if (text.length > 500_000) return c.json({ ok: false, error: 'La planilla es demasiado grande' }, 400)
+  const useCase = new ImportPropertyResponsablesUseCase(
+    new D1OrgIntegrationRepository(c.env.DB),
+    new D1UserRepository(c.env.DB),
+    new D1PropertyLinkRepository(c.env.DB),
+    new D1PropertyRepository(c.env.DB),
+    new D1LeadRepository(c.env.DB),
+  )
+  const result = await useCase.execute({
+    orgId: c.get('orgId'),
+    text,
+    name_map: (body.name_map && typeof body.name_map === 'object') ? body.name_map as Record<string, string> : undefined,
+  })
   return c.json(result, result.ok ? 200 : 400)
 })
 

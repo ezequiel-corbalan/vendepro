@@ -78,3 +78,4 @@ export * from './reservation-milestones'
 // Namespace: nombres genéricos (formatMoney, pricePerM2…) que no deben chocar.
 export * as RentalMath from './rental-appraisal-math'
 export * from './crm-comparables'
+export * from './property-responsables'

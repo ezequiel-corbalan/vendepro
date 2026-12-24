@@ -89,12 +89,66 @@ deja constancia.
 
 Sin migración. Hay que deployar **api-crm**.
 
+## Lead comprador → responsable de la propiedad (24-dic-2026)
+
+Cada consulta de portal que trae el sync de KiteProp crea (o alimenta) un lead
+comprador. Desde esta fecha el lead nuevo se asigna a **quien se encarga de la
+propiedad consultada**, no al agente que KiteProp le puso al contacto.
+
+**De dónde sale el responsable** (`resolvePropertyResponsable` en
+`sync-kiteprop-contacts.ts`), en orden:
+
+1. Propiedad ya vinculada a una local (`property_links`): vale el
+   `properties.agent_id` de VendéPro — se corrige desde la ficha de la propiedad.
+   Sólo si es confiable: el aviso está en la planilla, o la propiedad se cargó a
+   mano acá (`source != 'kiteprop'`). Una importada sola de KiteProp y fuera de la
+   planilla tiene un agente adivinado en su momento y no cuenta.
+2. Todavía no vinculada: la planilla (`config_json.property_agent_map`, id de
+   aviso KiteProp → usuario) o la captación propia que coincide por dirección.
+3. Sin responsable conocido: la regla anterior (agente del contacto en KiteProp →
+   agente del aviso → primer admin).
+
+Sólo usuarios activos de la org; un responsable borrado cae al paso 3.
+
+**La planilla** se carga en Configuración → Conexiones → KiteProp, tarjeta
+"Responsables de propiedades" (`components/settings/PropertyResponsablesCard`):
+se pegan las celdas de la hoja o se sube el Excel/CSV. Columnas que importan:
+`property_id` y `responsable` (nombre de pila). `PUT
+/integrations/kiteprop/property-responsables` (`ImportPropertyResponsablesUseCase`,
+sólo admin):
+
+- Lee el texto (`parseResponsablesSheet` en `domain/rules/property-responsables.ts`);
+  un ID repetido toma la última fila con responsable.
+- Reconoce a cada persona por nombre completo → nombre de pila → email
+  (`matchResponsable`); con dos candidatos no adivina. Los nombres que no reconoce
+  vuelven en `unmatched` y se resuelven a mano en la tarjeta; la elección queda en
+  `config_json.responsable_name_map` para las próximas cargas.
+- Reemplaza el mapa completo (la planilla manda) y le pone el responsable a las
+  propiedades que ya existen en VendéPro.
+- Reacomoda los leads compradores que siguen en `nuevo` hacia el responsable de la
+  **primera** propiedad por la que consultaron. Los que ya están en gestión no se tocan.
+
+**Decisiones de producto (Gastón, 24-dic-2026)**:
+- Si la persona ya tiene un lead comprador abierto con otro agente, **queda con
+  quien la atiende**: la propiedad nueva se suma al lead y ni el lead ni el
+  contacto cambian de agente.
+- "Re-procesar consultas" (enrich) respeta lo mismo: hacia el responsable de la
+  propiedad sólo mueve leads en `nuevo`.
+- No hay avisos nuevos: las notificaciones van por Automatizaciones.
+- Es la excepción acotada a "el reparto es manual": aplica sólo a consultas por
+  una propiedad con responsable conocido. Meta Lead Ads, landings y API siguen
+  entrando al dueño / sin asignar.
+
+Sin migración (todo vive en `org_integrations.config_json`). Hay que deployar
+**api-crm** y el frontend.
+
 ## Endpoints
 
 [[API-crm]]:
 - `GET/POST/PUT/DELETE /leads`
 - `POST /leads/assign` — delegar a otro agente (ver arriba)
 - `POST /leads/stage`
+- `PUT /integrations/kiteprop/property-responsables` — carga la planilla de responsables (ver arriba)
 - `GET /stage-history?entity_type=lead&entity_id=...`
 
 Captura pública: `POST /public/leads` en [[API-public]] (con `X-API-Key`).

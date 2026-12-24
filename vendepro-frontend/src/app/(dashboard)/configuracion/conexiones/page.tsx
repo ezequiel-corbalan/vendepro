@@ -19,6 +19,7 @@ import { Alert } from '@/components/ui/Alert'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { getCurrentUser } from '@/lib/auth'
 import DocsIntegrationCard from '@/components/settings/DocsIntegrationCard'
+import PropertyResponsablesCard from '@/components/settings/PropertyResponsablesCard'
 import type { CrmIntegration, GoogleIntegration, IntegrationSyncLogEntry } from '@/lib/types'
 
 type KpAgent = { external_id: string; full_name: string; email: string | null }
@@ -678,6 +679,15 @@ export default function ConexionesPage() {
             </Alert>
           )}
         </Card>
+      )}
+
+      {/* Responsables de propiedades (planilla) */}
+      {hasKey && (
+        <PropertyResponsablesCard
+          configJson={integration?.config_json}
+          users={vpUsers}
+          onImported={loadAll}
+        />
       )}
 
       {/* Log de sincronizaciones */}
