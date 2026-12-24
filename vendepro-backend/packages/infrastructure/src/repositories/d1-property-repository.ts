@@ -217,6 +217,7 @@ export class D1PropertyRepository implements PropertyRepository {
       ['auth_duration_days', 'auth_duration_days'],
       ['doc_status_json', 'doc_status_json'],
       ['agent_id', 'agent_id'],
+      ['listing_url', 'listing_url'],
     ]
 
     // Sanea las columnas con FK antes de escribir. Un valor huérfano
@@ -233,6 +234,10 @@ export class D1PropertyRepository implements PropertyRepository {
         const ok = await this.db.prepare('SELECT 1 FROM users WHERE id = ? LIMIT 1').bind(aid).first()
         if (!ok) safePatch.agent_id = null
       }
+    }
+    if ('listing_url' in safePatch) {
+      const raw = typeof safePatch.listing_url === 'string' ? safePatch.listing_url.trim() : ''
+      safePatch.listing_url = /^https?:\/\/\S+$/i.test(raw) ? raw.slice(0, 500) : null
     }
     if ('contact_id' in safePatch && safePatch.contact_id != null) {
       const ok = await this.db.prepare('SELECT 1 FROM contacts WHERE id = ? LIMIT 1').bind(safePatch.contact_id).first()
@@ -260,6 +265,12 @@ export class D1PropertyRepository implements PropertyRepository {
         .bind(...(bindings as any[]))
         .run()
     } catch (e: any) {
+      // Base sin la migración 069: el link del aviso todavía no tiene columna.
+      // Se guarda el resto en vez de voltear toda la edición por ese campo.
+      if ('listing_url' in safePatch && /listing_url/i.test(String(e?.message ?? ''))) {
+        const { listing_url: _omit, ...rest } = safePatch
+        return this.update(id, orgId, rest)
+      }
       // Nunca propagamos el mensaje crudo de D1 hacia arriba (lo terminaría
       // viendo el usuario). Lo traducimos a un error de dominio limpio.
       const msg = String(e?.message ?? '')
@@ -451,6 +462,7 @@ export class D1PropertyRepository implements PropertyRepository {
       contact_id: row.contact_id ?? null,
       public_slug: row.public_slug || row.id,
       cover_photo: row.cover_photo ?? null,
+      listing_url: row.listing_url ?? null,
       agent_id: row.agent_id,
       status: row.status,
       source: row.source === 'kiteprop' ? 'kiteprop' : 'manual',

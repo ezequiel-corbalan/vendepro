@@ -532,6 +532,10 @@ export class SyncKitepropContactsUseCase {
       status_id: 1,
     })
     await this.propertyRepo.save(property)
+    // Link del aviso: aparte y best-effort (columna de la migración 069).
+    if (dto.listing_url) {
+      try { await this.propertyRepo.update(id, orgId, { listing_url: dto.listing_url }) } catch { /* sin link */ }
+    }
     return id
   }
 

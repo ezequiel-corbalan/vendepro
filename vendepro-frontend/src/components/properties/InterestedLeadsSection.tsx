@@ -17,7 +17,12 @@ import { CallButton, WhatsAppButton } from '@/components/ui/ContactButtons'
  * con el estado de la relación, la etapa del lead y el feedback de visita.
  * Es la base del reporte al propietario: consultas → visitas → interesados.
  */
-export function InterestedLeadsSection({ propertyId }: { propertyId: string }) {
+export function InterestedLeadsSection({ propertyId, propertyAddress, propertyLink }: {
+  propertyId: string
+  /** Dirección y link del aviso: van al mensaje de WhatsApp para el interesado. */
+  propertyAddress?: string | null
+  propertyLink?: string | null
+}) {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [items, setItems] = useState<InterestedLead[]>([])
@@ -87,7 +92,7 @@ export function InterestedLeadsSection({ propertyId }: { propertyId: string }) {
                     {item.lead_phone && (
                       <div className="flex items-center gap-1">
                         <CallButton phone={item.lead_phone} />
-                        <WhatsAppButton phone={item.lead_phone} />
+                        <WhatsAppButton phone={item.lead_phone} templateContext={{ name: item.lead_full_name, address: propertyAddress, link: propertyLink }} />
                       </div>
                     )}
                   </div>

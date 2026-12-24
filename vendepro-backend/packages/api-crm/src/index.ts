@@ -150,15 +150,41 @@ app.get('/leads', async (c) => {
   if (id) {
     const lead = await leadVisible(c, id)
     if (!lead) return c.json({ error: 'Lead no encontrado' }, 404)
-    return c.json(lead.toObject?.() ?? lead)
+    const obj = lead.toObject?.() ?? lead
+    if (obj.pipeline !== 'comprador') return c.json(obj)
+    return c.json(withInterestProperty([obj], await latestInterestProperties(c.env.DB, c.get('orgId')))[0])
   }
   const useCase = new GetLeadsUseCase(new D1LeadRepository(c.env.DB))
   // Sin ?pipeline devuelve ambos (backward-compat con export/AI panel).
   const leads = await useCase.execute(c.get('orgId'), {
     stage, search, pipeline, agent_id: alcanceDe(actorCrm(c), agent_id),
   })
-  return c.json(leads.map(l => l.toObject?.() ?? l))
+  const rows = leads.map(l => l.toObject?.() ?? l)
+  if (pipeline === 'vendedor' || !rows.some((l: any) => l.pipeline === 'comprador')) return c.json(rows)
+  return c.json(withInterestProperty(rows, await latestInterestProperties(c.env.DB, c.get('orgId'))))
 })
+
+/**
+ * Última propiedad por la que consultó cada lead comprador. El botón de WhatsApp
+ * la usa para escribir la dirección y el link del aviso en el mensaje. Si la
+ * consulta falla, los leads salen igual, sin esos dos datos.
+ */
+async function latestInterestProperties(db: D1Database, orgId: string) {
+  try {
+    return await new D1LeadPropertyRepository(db).findLatestPropertyByLead(orgId)
+  } catch {
+    return {}
+  }
+}
+
+function withInterestProperty(leads: any[], byLead: Record<string, { address: string | null; listing_url: string | null }>) {
+  return leads.map((l) => {
+    const prop = l.pipeline === 'comprador' ? byLead[l.id] : undefined
+    return prop
+      ? { ...l, interest_property_address: prop.address, interest_property_link: prop.listing_url }
+      : l
+  })
+}
 
 app.post('/leads', async (c) => {
   const body = (await c.req.json()) as any

@@ -160,6 +160,10 @@ export class KitepropMcpClient implements KitepropGateway {
       price: num(p.price) ?? num(priceEntry?.price) ?? num(operation?.price),
       currency: str(p.currency) ?? str(priceEntry?.currency),
       cover_photo: str(p.cover_photo) ?? str(p.main_photo) ?? str(Array.isArray(p.photos) ? (p.photos[0]?.image ?? p.photos[0]?.url ?? p.photos[0]) : null),
+      // KiteProp no documenta el campo: se prueban los nombres habituales y sólo
+      // se acepta algo que sea una URL.
+      listing_url: [p.public_url, p.web_url, p.url, p.permalink, p.link, p.share_url]
+        .map(str).find((u) => !!u && /^https?:\/\//i.test(u)) ?? null,
       agent_email: str(user?.email),
       agent_name: str(user?.full_name) ?? str(user?.name),
     }

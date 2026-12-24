@@ -23,6 +23,8 @@ export interface PropertyProps {
   contact_id: string | null
   public_slug: string
   cover_photo: string | null
+  /** Link del aviso (portal o web propia). Migración 069. */
+  listing_url?: string | null
   agent_id: string | null
   org_id: string
   status: PropertyStatus
@@ -99,6 +101,7 @@ export class Property {
   get contact_id() { return this.props.contact_id }
   get public_slug() { return this.props.public_slug }
   get cover_photo() { return this.props.cover_photo }
+  get listing_url() { return this.props.listing_url ?? null }
   get agent_id() { return this.props.agent_id }
   get org_id() { return this.props.org_id }
   get status() { return this.props.status }

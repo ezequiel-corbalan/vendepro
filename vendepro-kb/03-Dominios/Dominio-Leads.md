@@ -142,6 +142,43 @@ sólo admin):
 Sin migración (todo vive en `org_integrations.config_json`). Hay que deployar
 **api-crm** y el frontend.
 
+## WhatsApp con mensaje editable y link del aviso (24-dic-2026)
+
+El botón de WhatsApp del CRM (`WhatsAppButton` con `templateContext`) abre siempre
+un cuadro de mensaje (`ui/WhatsAppTemplatePicker`):
+
+1. Se elige uno de los mensajes predeterminados de la org (tabla
+   `whatsapp_templates`, migración 048; se editan en Configuración → WhatsApp,
+   sólo admin/owner). Queda escrito con las variables ya reemplazadas.
+2. El texto es **editable** antes de mandarlo, o se escribe uno propio (el cuadro
+   funciona aunque la org no tenga mensajes cargados).
+3. "Abrir WhatsApp" abre el chat con el texto: **WhatsApp Web** en computadora
+   (`web.whatsapp.com/send`), la app en el celular (`wa.me`). Helper
+   `whatsappChatUrl` en `lib/whatsapp-templates.ts`.
+
+Sin `templateContext` (landings, portales públicos, botones con `message` fijo) el
+botón sigue siendo el link directo de siempre.
+
+**Variable `{{link}}`**: el link del aviso de la propiedad, columna
+`properties.listing_url` (migración 069). Se carga en la ficha de la propiedad
+("Link del aviso"); el sync de KiteProp lo completa sólo si el aviso trae una URL
+(KiteProp no documenta el campo: se prueban `public_url`, `web_url`, `url`,
+`permalink`, `link`, `share_url`). Si la propiedad no lo tiene, el cuadro lo avisa.
+La migración 069 siembra además el mensaje "Consulta por propiedad", que usa el link.
+
+**De dónde sale la propiedad del mensaje** (`leadWhatsAppContext`):
+- Lead comprador en el listado y en el encabezado de la ficha: su **última**
+  propiedad de interés no descartada. `GET /leads` agrega
+  `interest_property_address` / `interest_property_link` a los compradores
+  (`findLatestPropertyByLead`).
+- Fila de "Propiedades de interés" del lead: WhatsApp **por esa propiedad**.
+- Pestaña Interesados de una propiedad: la propiedad que se está mirando.
+- Lead vendedor: su `property_address`, sin link.
+
+Las consultas que leen `listing_url` reintentan sin la columna si la base todavía
+no tiene la 069, y `PropertyRepository.update` guarda el resto si falta. Hay que
+aplicar la **migración 069** y deployar **api-crm**, **api-properties** y el frontend.
+
 ## Endpoints
 
 [[API-crm]]:

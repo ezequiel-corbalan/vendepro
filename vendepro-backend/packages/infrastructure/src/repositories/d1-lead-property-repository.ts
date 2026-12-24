@@ -1,5 +1,5 @@
 import { LeadProperty } from '@vendepro/core'
-import type { LeadPropertyRepository, InterestedLeadRow, LeadPropertyWithProperty } from '@vendepro/core'
+import type { LeadPropertyRepository, InterestedLeadRow, LeadPropertyWithProperty, LeadInterestProperty } from '@vendepro/core'
 
 export class D1LeadPropertyRepository implements LeadPropertyRepository {
   constructor(private readonly db: D1Database) {}
@@ -29,18 +29,27 @@ export class D1LeadPropertyRepository implements LeadPropertyRepository {
   }
 
   async findByLeadWithProperty(leadId: string, orgId: string): Promise<LeadPropertyWithProperty[]> {
-    const rows = (await this.db
+    // `listing_url` es de la migración 069: en una base que todavía no la tiene
+    // se repite la consulta sin la columna en vez de romper la sección.
+    const query = (linkCol: string) => this.db
       .prepare(`
         SELECT lp.*, p.address as property_address, p.neighborhood as property_neighborhood,
                p.cover_photo as property_cover_photo, p.asking_price as property_asking_price,
-               p.currency as property_currency, COALESCE(p.source, 'manual') as property_source
+               p.currency as property_currency, COALESCE(p.source, 'manual') as property_source,
+               ${linkCol} as property_listing_url
         FROM lead_properties lp
         JOIN properties p ON lp.property_id = p.id
         WHERE lp.lead_id = ? AND lp.org_id = ?
         ORDER BY lp.updated_at DESC
       `)
       .bind(leadId, orgId)
-      .all()).results as any[]
+      .all()
+    let rows: any[]
+    try {
+      rows = (await query('p.listing_url')).results as any[]
+    } catch {
+      rows = (await query('NULL')).results as any[]
+    }
     return rows.map(r => ({
       id: r.id,
       lead_id: r.lead_id,
@@ -56,6 +65,7 @@ export class D1LeadPropertyRepository implements LeadPropertyRepository {
       property_asking_price: r.property_asking_price ?? null,
       property_currency: r.property_currency ?? null,
       property_source: r.property_source ?? 'manual',
+      property_listing_url: r.property_listing_url ?? null,
     }))
   }
 
@@ -89,6 +99,31 @@ export class D1LeadPropertyRepository implements LeadPropertyRepository {
       lead_assigned_to: r.lead_assigned_to ?? null,
       lead_assigned_name: r.lead_assigned_name ?? null,
     }))
+  }
+
+  async findLatestPropertyByLead(orgId: string): Promise<Record<string, LeadInterestProperty>> {
+    const query = (linkCol: string) => this.db
+      .prepare(`
+        SELECT lp.lead_id, p.address, ${linkCol} as listing_url
+        FROM lead_properties lp
+        JOIN properties p ON lp.property_id = p.id
+        WHERE lp.org_id = ? AND lp.status != 'descartada'
+        ORDER BY lp.created_at DESC
+      `)
+      .bind(orgId)
+      .all()
+    let rows: any[]
+    try {
+      rows = (await query('p.listing_url')).results as any[]
+    } catch {
+      rows = (await query('NULL')).results as any[] // base sin la migración 069
+    }
+    const out: Record<string, LeadInterestProperty> = {}
+    for (const r of rows) {
+      // Vienen de la más nueva a la más vieja: la primera de cada lead es la última consulta.
+      if (!out[r.lead_id]) out[r.lead_id] = { address: r.address ?? null, listing_url: r.listing_url ?? null }
+    }
+    return out
   }
 
   async save(leadProperty: LeadProperty): Promise<void> {

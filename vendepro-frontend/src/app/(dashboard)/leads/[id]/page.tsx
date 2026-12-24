@@ -20,6 +20,7 @@ import {
 } from '@/lib/crm-config'
 import { formatDate } from '@/lib/utils'
 import { CallButton, WhatsAppButton } from '@/components/ui/ContactButtons'
+import { leadWhatsAppContext } from '@/lib/whatsapp-templates'
 import { Card } from '@/components/ui/Card'
 import { Heading, Text } from '@/components/ui/Typography'
 import { StageBadge } from '@/components/ui/StageBadge'
@@ -561,7 +562,7 @@ export default function LeadDetailPage() {
               <CallButton phone={lead.phone} onClick={() => handleQuickActivity('llamada')} />
               <WhatsAppButton
                 phone={lead.phone}
-                templateContext={{ name: lead.full_name, address: lead.property_address || lead.neighborhood }}
+                templateContext={leadWhatsAppContext(lead)}
                 onClick={() => handleQuickActivity('whatsapp')}
               />
               <Button href={`/calendario?lead_id=${leadId}`} variant="outline" icon={<Calendar className="w-4 h-4" />}>
@@ -709,7 +710,7 @@ export default function LeadDetailPage() {
       </div>
 
       {/* Comprador: propiedades de interés. Vendedor: fichas de tasación. */}
-      {isBuyer && <LeadPropertiesSection leadId={leadId} />}
+      {isBuyer && <LeadPropertiesSection leadId={leadId} leadName={lead?.full_name} leadPhone={lead?.phone} />}
 
       {/* Link para que el propietario cargue la ficha antes de la visita. */}
       {!isBuyer && (

@@ -36,6 +36,7 @@ export const WHATSAPP_TEMPLATE_VARIABLES = [
   { key: 'agente', label: 'Tu nombre', example: 'Marcela Genta' },
   { key: 'inmobiliaria', label: 'Nombre de la inmobiliaria', example: 'Marcela Genta Operaciones' },
   { key: 'direccion', label: 'Dirección de la propiedad', example: 'Lavalle 2060' },
+  { key: 'link', label: 'Link del aviso de la propiedad', example: 'https://www.zonaprop.com.ar/propiedades/lavalle-2060.html' },
 ] as const
 
 export type WhatsAppTemplateVariable = (typeof WHATSAPP_TEMPLATE_VARIABLES)[number]['key']
@@ -45,6 +46,8 @@ export interface WhatsAppTemplateContext {
   /** Nombre completo; para {{nombre}} se usa sólo el primero. */
   name?: string | null
   address?: string | null
+  /** Link del aviso de la propiedad por la que se le escribe ({{link}}). */
+  link?: string | null
 }
 
 // ── Render ────────────────────────────────────────────────────
@@ -69,6 +72,7 @@ export function renderWhatsAppTemplate(
     agente: (extras?.agentName ?? getCurrentUser()?.full_name ?? '').trim(),
     inmobiliaria: (extras?.orgName ?? '').trim(),
     direccion: (ctx.address ?? '').trim(),
+    link: (ctx.link ?? '').trim(),
   }
 
   return body
@@ -79,6 +83,45 @@ export function renderWhatsAppTemplate(
     .replace(/[ \t]{2,}/g, ' ')
     .replace(/[ \t]+([,.;:!?])/g, '$1')
     .trim()
+}
+
+// ── Contexto de un lead ───────────────────────────────────────
+
+/**
+ * Datos del lead para el mensaje. Un comprador se contacta por la propiedad
+ * que consultó: la API manda `interest_property_address` / `_link` (su última
+ * consulta). Un vendedor, por la propiedad que quiere vender.
+ */
+export function leadWhatsAppContext(lead: {
+  full_name?: string | null
+  property_address?: string | null
+  neighborhood?: string | null
+  interest_property_address?: string | null
+  interest_property_link?: string | null
+}): WhatsAppTemplateContext {
+  return {
+    name: lead.full_name,
+    address: lead.interest_property_address || lead.property_address || lead.neighborhood,
+    link: lead.interest_property_link || null,
+  }
+}
+
+// ── Abrir el chat ─────────────────────────────────────────────
+
+/**
+ * URL del chat con el texto ya escrito. En computadora va directo a WhatsApp
+ * Web (`web.whatsapp.com/send`): `wa.me` pasa antes por una página intermedia
+ * que pregunta si abrir la app. En el celular `wa.me` abre la app, que es lo
+ * que se quiere ahí.
+ *
+ * Sólo para clicks dentro del CRM: depende del dispositivo, así que no sirve
+ * para armar un `href` en el render del servidor.
+ */
+export function whatsappChatUrl(phoneDigits: string, message?: string): string {
+  const text = message?.trim() ? encodeURIComponent(message.trim()) : ''
+  const mobile = typeof navigator !== 'undefined' && /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)
+  if (mobile) return `https://wa.me/${phoneDigits}${text ? `?text=${text}` : ''}`
+  return `https://web.whatsapp.com/send?phone=${phoneDigits}${text ? `&text=${text}` : ''}`
 }
 
 // ── Lectura con caché ─────────────────────────────────────────
