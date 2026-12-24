@@ -19,7 +19,7 @@
 | 07 · Landings por agente | 🟢 | Perfil + landing `/a/<org>/<agente>` con binding vivo en producción; propiedades activas, testimonios y descargables quedan fuera del MVP. |
 | 08 · Landings por propiedad | 🔴 | El kind `property` es solo un estilo; `landings` no tiene `property_id`, sin UTM builder ni QR. |
 | 09 · Automatizaciones de email | 🟡 | Motor v2 en producción; barrido cron time-based + `lead.created` desde api-public implementados (10-sep, falta deploy). Quedan 6 acciones sin executor y el open/click tracking. |
-| 10 · Agente conversacional IA | 🟡 | Bandeja propia de WhatsApp (WAHA) + Instagram (Meta) con delegación, avisos y permisos; el bot sigue en n8n. Rama sin mergear (15-oct), faltan migraciones 059-060 + deploy. |
+| 10 · Agente conversacional IA | 🟡 | Bandeja propia de WhatsApp (WAHA) + Instagram (Meta) con delegación, avisos y permisos; el bot sigue en n8n. Primera parte en main (#152); la segunda en rama al día con main (24-dic), sin PR. Faltan migraciones 059-060 + deploy. Urgente: se perdió el acceso a Onetalk (EMBLUE). |
 | 11 · Asistente IA interno | 🟠 | IA de extracción/generación 🟢, pero no hay chat, ni `ai_conversations`, ni function calling. |
 | 12 · Marketplace de servicios | 🔴 | Nada. |
 | 13 · Academia | 🔴 | Nada. |
@@ -185,15 +185,18 @@ El kind `property` es solo un **estilo**: `landings` no tiene `property_id` — 
 
 ### Feature 10 — Agente conversacional IA 🟡
 
-**Bandeja propia 🟡 (rama `claude/inbox-delegar-conversacion`, 15-oct-2026)** — reemplazo de Onetalk. Detalle en [[Dominio-Inbox]].
+**Bandeja propia 🟡 (rama `claude/inbox-delegar-conversacion`, al día con main el 24-dic-2026)** — reemplazo de Onetalk. Detalle en [[Dominio-Inbox]].
 - Ingesta de WhatsApp por WAHA (webhook nativo, un WAHA compartido con una sesión por org) e Instagram por Meta; tablas `conversations`/`messages` (migraciones **059**, **060**).
 - Responder desde VendéPro (port `MessagingGateway`, adapters WAHA y Meta), delegar conversaciones, delegar un lead le pasa sus conversaciones.
 - Conectar WhatsApp desde la app con un botón y un QR.
 - Avisos por campana: mensaje nuevo (sólo cuando el cliente toma la palabra) y WhatsApp desconectado.
 - Permisos en el servidor: el agente sólo ve y opera lo que le delegaron.
 - Contrato con el bot de n8n compatible con Chatwoot (`message_created` crudo, mismas rutas).
+- Carpetas (mías / sin asignar / todas), búsqueda, filtros por canal y etiqueta, etiquetas desde el hilo, respuestas rápidas con las plantillas de WhatsApp.
+- **Tiempo real**: Durable Object por inmobiliaria + WebSocket; bandeja y campana al instante (174 ms medido en local), respetando permisos.
+- **Facebook Messenger** iniciado: conexión por página (id + token), ingesta, nombre del cliente desde Meta y respuesta por el canal correcto. Falta la app de Meta aprobada y OAuth.
 
-**Lo que falta**: el agente IA propiamente dicho (hoy es el bot de n8n), websockets, fachada Chatwoot completa, `agent_actions`. Pendiente operativo: migraciones 059-060, deploy de api-crm, api-public y frontend, levantar WAHA de la plataforma (`WAHA_BASE_URL`, `WAHA_API_KEY`, `INBOX_WEBHOOK_URL`).
+**Lo que falta**: el agente IA propiamente dicho (hoy es el bot de n8n), fachada Chatwoot completa, `agent_actions`. Pendiente operativo: migraciones 059-060, deploy de api-crm, api-public y frontend, levantar WAHA de la plataforma (`WAHA_BASE_URL`, `WAHA_API_KEY`, `INBOX_WEBHOOK_URL`).
 
 ### Feature 11 — Asistente IA interno 🟠
 

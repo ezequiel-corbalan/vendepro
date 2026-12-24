@@ -27,9 +27,10 @@ import {
   fireMarketingEvent,
   fireWebhookEvent,
   D1ConversationRepository, D1MessageRepository, createMessagingGateway,
-  D1OrgIntegrationRepository, verificarFirmaMeta, parsearWebhookMeta, parseConfig, META_PROVIDER,
+  D1OrgIntegrationRepository, verificarFirmaMeta, parsearWebhookMeta, parseConfig, providerDeCanal,
   parsearLeadgenMeta, protegerIdsLargosMeta, MetaLeadAdsHttp,
-  esWebhookWaha, parsearWebhookWaha, D1NotificationRepository,
+  esWebhookWaha, parsearWebhookWaha, D1NotificationRepository, metaConfigDeOrg, obtenerPerfilMeta,
+  crearPublicadorTiempoReal,
   fireAutomationEvent,
   D1AgentProfileRepository,
   D1MetaIntegrationRepository,
@@ -67,6 +68,7 @@ import {
   GetPublicTagConfigUseCase,
   IngestInboundMessageUseCase,
   IngestMetaLeadUseCase,
+  DomainError,
   NotifyInboxUseCase,
   type IngestInboundMessageResult,
   GetConversationThreadUseCase,
@@ -76,6 +78,7 @@ import {
   SendMessageUseCase,
   GetContactsUseCase,
   buildMessageCreatedPayload,
+  telefonoE164DesdeChat,
   GetPublicDocPortalUseCase,
   UploadPortalDocumentUseCase,
   FinishDocPortalSessionUseCase,
@@ -93,6 +96,11 @@ type Env = {
   META_APP_SECRET?: string
   /** Token del handshake de verificación del webhook (lo elige uno). */
   META_VERIFY_TOKEN?: string
+  // Hub de tiempo real, definido en api-crm (binding con script_name).
+  INBOX_HUB?: DurableObjectNamespace
+  // Base pública de este worker, para links que tiene que descargar un tercero
+  // (el PDF que manda el bot lo baja WhatsApp/Meta).
+  API_PUBLIC_URL?: string
   /** WAHA de la plataforma: lo usa el bot cuando responde por WhatsApp. */
   WAHA_BASE_URL?: string
   WAHA_API_KEY?: string
@@ -115,6 +123,19 @@ app.use('/v1/*', async (c, next) => {
   const authService = new JwtAuthService(c.env.JWT_SECRET)
   const apiTokenRepo = new D1ApiTokenRepository(c.env.DB)
   return createIntegrationAuthMiddleware(authService, apiTokenRepo)(c, next)
+})
+
+// ── RUTAS CON FORMA DE CHATWOOT (/api/v1/accounts/{cuenta}/...) ─────
+// El bot de n8n le habla a Onetalk en `/api/v1/accounts/161/conversations/…`.
+// Con este alias, migrarlo es cambiar el host y el token, nada más: se
+// reenvía al mismo handler de /v1 (y pasa por el mismo middleware de auth).
+// El número de cuenta se ignora: la org sale del token.
+app.all('/api/v1/accounts/:cuenta/*', (c) => {
+  const url = new URL(c.req.url)
+  url.pathname = url.pathname.replace(/^\/api\/v1\/accounts\/[^/]+/, '/v1')
+  let ctx: ExecutionContext | undefined
+  try { ctx = c.executionCtx } catch { ctx = undefined }
+  return app.fetch(new Request(url.toString(), c.req.raw), c.env, ctx)
 })
 
 // ── PUBLIC REPORT (/r/:slug) ───────────────────────────────────
@@ -461,32 +482,51 @@ app.post('/public/inbox/meta', async (c) => {
 
   // Meta manda todo por un solo webhook, sin decir de qué organización es: la
   // cuenta que recibió el mensaje (`entry.id`) es lo que lo ata a una org.
-  // `page_id` es para cuando `account_id` es la cuenta de Instagram: los
-  // formularios de Lead Ads siempre llegan con el ID de la página de Facebook.
-  const integraciones = await new D1OrgIntegrationRepository(c.env.DB)
-    .findEnabledByProvider(META_PROVIDER)
-    .catch(() => [])
+  // Instagram y Messenger llegan por el mismo webhook pero son integraciones
+  // distintas (la cuenta de IG y la página de Facebook tienen ids distintos):
+  // para los mensajes la clave es canal + cuenta.
+  //
+  // Los formularios de Lead Ads llegan siempre con el ID de la página de
+  // Facebook, y esa página se conecta sobre la fila de Instagram (`page_id`,
+  // con su token y el dueño de los leads): van por un mapa aparte.
+  const repoIntegraciones = new D1OrgIntegrationRepository(c.env.DB)
   const orgPorCuenta = new Map<string, string>()
+  const orgPorPagina = new Map<string, string>()
   const tokenPorOrg = new Map<string, string | null>()
   const duenioPorOrg = new Map<string, string | null>()
-  for (const i of integraciones) {
-    const config = parseConfig(i.config_json)
-    if (config.account_id) orgPorCuenta.set(String(config.account_id), i.org_id)
-    if (config.page_id) orgPorCuenta.set(String(config.page_id), i.org_id)
-    tokenPorOrg.set(i.org_id, i.credentials_encrypted)
-    duenioPorOrg.set(i.org_id, config.lead_owner_id ?? null)
+  for (const canal of ['instagram', 'facebook'] as const) {
+    const integraciones = await repoIntegraciones.findEnabledByProvider(providerDeCanal(canal)).catch(() => [])
+    for (const i of integraciones) {
+      const config = parseConfig(i.config_json)
+      if (config.account_id) orgPorCuenta.set(`${canal}:${config.account_id}`, i.org_id)
+      if (canal !== 'instagram') continue
+      if (config.account_id) orgPorPagina.set(String(config.account_id), i.org_id)
+      if (config.page_id) orgPorPagina.set(String(config.page_id), i.org_id)
+      tokenPorOrg.set(i.org_id, i.credentials_encrypted)
+      duenioPorOrg.set(i.org_id, config.lead_owner_id ?? null)
+    }
   }
 
-  const leadsCreados = await ingerirLeadgens(c.env, leadgens, orgPorCuenta, tokenPorOrg, duenioPorOrg)
+  const leadsCreados = await ingerirLeadgens(c.env, leadgens, orgPorPagina, tokenPorOrg, duenioPorOrg)
 
   const uc = ingestor(c.env)
 
   let ingeridos = 0
   for (const m of mensajes) {
-    const orgId = orgPorCuenta.get(m.cuentaId)
+    const orgId = orgPorCuenta.get(`${m.channel}:${m.cuentaId}`)
     // Una cuenta que no mapea a ninguna org no es un error nuestro: la app de
     // Meta puede estar suscrita a páginas de terceros. Se ignora.
     if (!orgId) continue
+
+    // El nombre sólo se pide al abrir la conversación: es una llamada a Meta
+    // por persona, no por mensaje.
+    let perfil: { nombre: string | null; usuario: string | null } = { nombre: null, usuario: null }
+    const yaExiste = await new D1ConversationRepository(c.env.DB)
+      .findByExternalId(orgId, m.channel, m.remitenteId).catch(() => null)
+    if (!yaExiste && (m.channel === 'instagram' || m.channel === 'facebook')) {
+      const config = await metaConfigDeOrg(c.env, orgId, m.channel)
+      if (config) perfil = await obtenerPerfilMeta(config, m.remitenteId, m.channel)
+    }
 
     const r = await uc.execute({
       orgId,
@@ -494,7 +534,8 @@ app.post('/public/inbox/meta', async (c) => {
       externalChatId: m.remitenteId,
       externalMessageId: m.mensajeId,
       fromPhone: null,
-      fromName: null,
+      fromName: perfil.nombre,
+      igUsername: perfil.usuario,
       metaUserId: m.remitenteId,
       content: m.texto,
       attachments: m.adjuntos.map(a => ({ type: a.type, url: a.url ?? null })),
@@ -504,8 +545,8 @@ app.post('/public/inbox/meta', async (c) => {
     ingeridos++
 
     await trasIngerir(c.env, orgId, r, {
-      nombre: null,
-      quien: m.channel === 'instagram' ? 'Un cliente de Instagram' : 'Un cliente de Facebook',
+      nombre: perfil.nombre,
+      quien: perfil.nombre ?? (m.channel === 'instagram' ? 'Un cliente de Instagram' : 'Un cliente de Messenger'),
     })
   }
 
@@ -639,6 +680,15 @@ app.get('/v1/conversations/:id', async (c) => {
     window_open: conv.isWindowOpen(),
     window_expires_at: o.window_expires_at,
     last_activity_at: o.last_activity_at,
+    // Forma de Chatwoot, para lo que el bot lea de `meta`.
+    meta: {
+      sender: {
+        name: o.contact_name ?? null,
+        phone_number: telefonoE164DesdeChat(o.channel, o.external_id),
+        identifier: telefonoE164DesdeChat(o.channel, o.external_id) ?? o.external_id,
+      },
+      assignee: o.assignee_id ? { id: o.assignee_id, name: o.assignee_name ?? null } : null,
+    },
   })
 })
 
@@ -649,46 +699,114 @@ app.get('/v1/conversations/:id/messages', async (c) => {
     new D1ConversationRepository(c.env.DB),
     new D1MessageRepository(c.env.DB),
   )
-  const limite = Number(c.req.query('limit') ?? 50)
-  const mensajes = await uc.getMessages(c.req.param('id'), c.get('orgId'), Number.isFinite(limite) ? limite : 50)
-  return c.json(mensajes.map(m => {
-    const o = m.toObject()
-    return {
-      id: o.id,
-      content: o.content,
-      // 0 = del cliente, 1 = nuestro. Es lo que el bot lee.
-      message_type: m.messageType,
-      sender_type: o.sender_type,
-      attachments: o.attachments,
-      created_at: o.created_at,
-    }
-  }))
+  // Como Chatwoot: los ÚLTIMOS N mensajes (per_page; `limit` también vale),
+  // del más viejo al más nuevo, envueltos en `payload`. El bot calcula el
+  // debounce y el tope de turnos restando `created_at`, así que va en
+  // segundos (número), no en ISO: con texto la resta daba NaN.
+  const pedido = Number(c.req.query('per_page') ?? c.req.query('limit') ?? 20)
+  const n = Number.isFinite(pedido) && pedido > 0 ? Math.min(pedido, 200) : 20
+  const todos = await uc.getMessages(c.req.param('id'), c.get('orgId'), 500)
+  const ultimos = todos.slice(-n)
+  return c.json({
+    meta: { count: ultimos.length },
+    payload: ultimos.map(m => {
+      const o = m.toObject()
+      return {
+        id: o.id,
+        content: o.content,
+        // 0 = del cliente, 1 = nuestro (en la API de Chatwoot es número; en el webhook, texto).
+        message_type: m.messageType,
+        content_type: 'text',
+        private: false,
+        created_at: Math.floor(new Date(o.created_at).getTime() / 1000),
+        sender_type: o.sender_type,
+        sender: { type: o.sender_type === 'contact' ? 'contact' : o.sender_type === 'bot' ? 'agent_bot' : 'user' },
+        attachments: (o.attachments ?? []).map((a: any) => ({ file_type: a.type, data_url: a.url ?? null })),
+      }
+    }),
+  })
 })
+
+/** Archivos que manda el bot (el PDF de presentación), servidos para que el proveedor los descargue. */
+app.get('/public/inbox/archivos/*', async (c) => {
+  const clave = c.req.path.replace(/^\/public\/inbox\/archivos\//, '')
+  if (!/^[\w-]+\/[0-9a-f-]{36}\/[^/]+$/.test(clave)) return c.text('No encontrado', 404)
+  const objeto = await c.env.R2.get(`inbox/${clave}`)
+  if (!objeto) return c.text('No encontrado', 404)
+  const headers = new Headers({ 'Cache-Control': 'public, max-age=86400' })
+  if (objeto.httpMetadata?.contentType) headers.set('Content-Type', objeto.httpMetadata.contentType)
+  return new Response(objeto.body, { headers })
+})
+
+/** Tope de un archivo del bot: lo que WhatsApp acepta para un documento cómodo. */
+const MAX_ARCHIVO_BYTES = 16 * 1024 * 1024
 
 // La respuesta del bot. Sale por el mismo camino que la de un agente.
 app.post('/v1/conversations/:id/messages', async (c) => {
   if (!puedeEscribirInbox(c)) return c.json(SIN_ESCRITURA, 403)
-  const body = (await c.req.json().catch(() => null)) as any
-  if (!body || typeof body.content !== 'string') {
+  const orgId = c.get('orgId')
+
+  // JSON (lo normal) o multipart con `attachments[]`, que es como el bot
+  // manda el PDF de presentación a Onetalk. `message_type` ("outgoing") y
+  // `private` se aceptan y se ignoran: acá todo lo que manda el bot sale.
+  let body: any = null
+  let archivoSubido: { url: string; filename: string; mimetype: string } | null = null
+  if ((c.req.header('Content-Type') ?? '').includes('multipart/form-data')) {
+    const form = await c.req.formData().catch(() => null)
+    if (!form) return c.json({ error: 'Formulario inválido' }, 400)
+    body = { content: String(form.get('content') ?? '') }
+    const archivo = (form.get('attachments[]') ?? form.get('attachments')) as File | string | null
+    if (archivo && typeof archivo !== 'string') {
+      if (archivo.size > MAX_ARCHIVO_BYTES) return c.json({ error: 'El archivo supera los 16 MB' }, 413)
+      const nombre = (archivo.name || 'archivo').replace(/[^\w.\-]+/g, '_').slice(0, 80)
+      const clave = `${orgId}/${crypto.randomUUID()}/${nombre}`
+      await c.env.R2.put(`inbox/${clave}`, await archivo.arrayBuffer(), {
+        httpMetadata: { contentType: archivo.type || 'application/octet-stream' },
+      })
+      archivoSubido = {
+        // La URL pública configurada: en local wrangler reescribe el host al del
+        // dominio de producción y el link quedaba apuntando afuera.
+        url: `${(c.env.API_PUBLIC_URL ?? new URL(c.req.url).origin).replace(/\/$/, '')}/public/inbox/archivos/${clave}`,
+        filename: nombre,
+        mimetype: archivo.type || 'application/octet-stream',
+      }
+    }
+  } else {
+    body = (await c.req.json().catch(() => null)) as any
+  }
+  if (!body || typeof body.content !== 'string' || (!body.content.trim() && !archivoSubido)) {
     return c.json({ error: 'content es requerido' }, 400)
   }
 
-  const orgId = c.get('orgId')
-  const gateway = await createMessagingGateway(c.env, orgId)
-  if (!gateway) return c.json({ error: 'La inmobiliaria no tiene WhatsApp configurado' }, 409)
+  // Por el canal de la conversación: antes salía siempre por WhatsApp, así que
+  // al bot le era imposible contestarle a un cliente de Instagram.
+  const charla = await new D1ConversationRepository(c.env.DB).findById(c.req.param('id'), orgId)
+  if (!charla) return c.json({ error: 'Conversación no encontrada' }, 404)
+  const gateway = await createMessagingGateway(c.env, orgId, charla.channel)
+  if (!gateway) return c.json({ error: `La inmobiliaria no tiene ${NOMBRE_CANAL[charla.channel]} conectado` }, 409)
 
-  const result = await new SendMessageUseCase(
-    new D1ConversationRepository(c.env.DB),
-    new D1MessageRepository(c.env.DB),
-    gateway,
-    new CryptoIdGenerator(),
-  ).execute({
-    conversationId: c.req.param('id'),
-    orgId,
-    text: body.content,
-    senderType: 'bot',
-    senderId: null,
-  })
+  let result
+  try {
+    result = await new SendMessageUseCase(
+      new D1ConversationRepository(c.env.DB),
+      new D1MessageRepository(c.env.DB),
+      gateway,
+      new CryptoIdGenerator(),
+    ).execute({
+      conversationId: c.req.param('id'),
+      orgId,
+      text: body.content,
+      senderType: 'bot',
+      senderId: null,
+      archivo: archivoSubido,
+    })
+  } catch (e: any) {
+    // Igual que en api-crm: el motivo del proveedor, no un 500 mudo.
+    if (e instanceof DomainError) throw e
+    return c.json({ error: `No se pudo enviar: ${e?.message ?? 'el proveedor no respondió'}` }, 502)
+  }
+
+  await avisarConversacionBot(c.env, orgId, charla)
 
   // Chatwoot avisa `message_created` también por los mensajes del bot, y el
   // bot cuenta con eso: es como lleva el límite de turnos. Acá faltaba.
@@ -698,23 +816,31 @@ app.post('/v1/conversations/:id/messages', async (c) => {
     payload: buildMessageCreatedPayload({
       conversation: result.conversation as any,
       message: {
-        id: result.messageId, content: body.content, attachments: [],
+        id: result.messageId, content: body.content,
+        attachments: archivoSubido ? [{ type: archivoSubido.mimetype.startsWith('image/') ? 'image' : 'file', url: archivoSubido.url }] : [],
         direction: 'out', senderType: 'bot', createdAt: result.createdAt,
       },
       senderName: 'Bot',
     }),
   })
-  return c.json(result, 201)
+  // `id` en la raíz, como lo devuelve Chatwoot (el bot lo lee para registrar lo que mandó).
+  return c.json({ id: result.messageId, ...result }, 201)
 })
 
 // Asignar un agente al escalar a humano. `assignee_id: null` la devuelve a la cola.
 app.post('/v1/conversations/:id/assignments', async (c) => {
   if (!puedeEscribirInbox(c)) return c.json(SIN_ESCRITURA, 403)
   const body = (await c.req.json().catch(() => ({}))) as any
+  const pedido = body?.assignee_id ?? null
+  const asignado = pedido === null || pedido === '' ? null : await resolverAgente(c.env, c.get('orgId'), String(pedido))
+  if (pedido !== null && pedido !== '' && !asignado) {
+    return c.json({ error: `No hay un usuario de VendéPro para "${pedido}" (ni por id ni en el mapeo de agentes de KiteProp)` }, 422)
+  }
   const conv = await new AssignConversationUseCase(
     new D1ConversationRepository(c.env.DB),
     new D1UserRepository(c.env.DB),
-  ).execute(c.req.param('id'), c.get('orgId'), body?.assignee_id ?? null)
+  ).execute(c.req.param('id'), c.get('orgId'), asignado)
+  await avisarConversacionBot(c.env, c.get('orgId'), conv)
   return c.json({ id: conv.id, assignee_id: conv.assignee_id })
 })
 
@@ -724,6 +850,7 @@ app.post('/v1/conversations/:id/labels', async (c) => {
   const body = (await c.req.json().catch(() => ({}))) as any
   const conv = await new SetConversationLabelsUseCase(new D1ConversationRepository(c.env.DB))
     .execute(c.req.param('id'), c.get('orgId'), Array.isArray(body?.labels) ? body.labels : [])
+  await avisarConversacionBot(c.env, c.get('orgId'), conv)
   return c.json({ id: conv.id, labels: conv.labels })
 })
 
@@ -733,22 +860,48 @@ app.post('/v1/conversations/:id/toggle_status', async (c) => {
   const body = (await c.req.json().catch(() => ({}))) as any
   const conv = await new ToggleConversationStatusUseCase(new D1ConversationRepository(c.env.DB))
     .execute(c.req.param('id'), c.get('orgId'), body?.status)
+  await avisarConversacionBot(c.env, c.get('orgId'), conv)
   return c.json({ id: conv.id, status: conv.status })
 })
 
 // Anti-doble-contacto: el bot pregunta si un teléfono ya está en la base
 // antes de tratarlo como consulta nueva. Busca por dígitos, así que no
 // importa cómo esté escrito el número de cada lado.
+// Búsqueda de contactos, con la forma y el SENTIDO de Chatwoot: en Onetalk un
+// contacto existe si escribió por WhatsApp, y el flujo de enriquecimiento de
+// n8n lo usa para saber si un lead "ya habla con el bot". En VendéPro cada lead
+// de portal crea un contacto, así que buscar en `contacts` diría que todos ya
+// hablan. Se busca entre quienes tienen una conversación en la bandeja.
+//
+// `q` puede ser un teléfono (se compara por dígitos: "+54 9 11 5555-1234" y el
+// chat 5491155551234@c.us son el mismo) o un nombre.
 app.get('/v1/contacts/search', async (c) => {
   if (!puedeLeerInbox(c)) return c.json(SIN_LECTURA, 403)
   const q = (c.req.query('q') ?? '').trim()
-  if (!q) return c.json([])
+  if (!q) return c.json({ meta: { count: 0 }, payload: [] })
 
-  const contactos = await new GetContactsUseCase(new D1ContactRepository(c.env.DB))
-    .execute(c.get('orgId'), { search: q })
-  return c.json(contactos.slice(0, 20).map(ct => ({
-    id: ct.id, full_name: ct.full_name, phone: ct.phone, email: ct.email, contact_type: ct.contact_type,
-  })))
+  const digitos = q.replace(/\D/g, '')
+  const conversaciones = await new D1ConversationRepository(c.env.DB)
+    .findByOrg(c.get('orgId'), { search: digitos.length >= 6 ? digitos : q, limit: 50 })
+
+  // Una entrada por persona, con su última actividad (segundos, como Chatwoot).
+  const porPersona = new Map<string, any>()
+  for (const cv of conversaciones) {
+    const o = cv.toObject()
+    const clave = o.contact_id ?? `${o.channel}:${o.external_id}`
+    const actividad = o.last_activity_at ? Math.floor(new Date(o.last_activity_at).getTime() / 1000) : 0
+    const previo = porPersona.get(clave)
+    if (previo && previo.last_activity_at >= actividad) continue
+    porPersona.set(clave, {
+      id: o.contact_id ?? o.id,
+      name: o.contact_name ?? null,
+      phone_number: telefonoE164DesdeChat(o.channel, o.external_id),
+      identifier: telefonoE164DesdeChat(o.channel, o.external_id) ?? o.external_id,
+      last_activity_at: actividad,
+    })
+  }
+  const payload = [...porPersona.values()].slice(0, 20)
+  return c.json({ meta: { count: payload.length }, payload })
 })
 
 // ── INBOX: MENSAJE ENTRANTE (/v1/inbox/messages) — Bearer JWT ───
@@ -784,7 +937,10 @@ app.post('/v1/inbox/messages', async (c) => {
       // La org sale del token, no del nombre de sesión: no se puede avisar a
       // otra org mandando un nombre de sesión ajeno.
       const avisados = await notificador(c.env).sesionCaida({ orgId, estado: evento.estado })
-      return c.json({ ok: true, estado: evento.estado, avisados })
+      if (avisados.length) {
+        await crearPublicadorTiempoReal(c.env).publicar(orgId, { tipo: 'aviso', userIds: avisados })
+      }
+      return c.json({ ok: true, estado: evento.estado, avisados: avisados.length })
     }
     // Grupos, estados, lo que sale desde el número: 200 para que WAHA no reintente.
     if (evento.tipo === 'ignorado') return c.json({ ok: true, ignorado: evento.motivo })
@@ -826,6 +982,33 @@ app.post('/v1/inbox/messages', async (c) => {
   return c.json(result, 200)
 })
 
+const NOMBRE_CANAL: Record<string, string> = { whatsapp: 'WhatsApp', instagram: 'Instagram', facebook: 'Messenger' }
+
+/**
+ * A quién asignar cuando el bot manda `assignee_id`: un usuario de VendéPro
+ * (id o email) o un agente de KiteProp (el bot asigna al agente de la propiedad, y lo saca de
+ * KiteProp). Lo segundo se resuelve con el mapeo de agentes que ya se carga en
+ * Configuración → Conexiones → KiteProp.
+ */
+async function resolverAgente(env: Env, orgId: string, pedido: string): Promise<string | null> {
+  const usuarios = new D1UserRepository(env.DB)
+  const usuario = await usuarios.findById(pedido, orgId).catch(() => null)
+  if (usuario) return usuario.id
+  // Un email (ej. el "asignar a Gastón" de respaldo del bot): sin depender de
+  // un id de VendéPro escrito en n8n. Tiene que ser de ESTA org.
+  if (pedido.includes('@')) {
+    const porEmail = await usuarios.findByEmail(pedido).catch(() => null)
+    return porEmail && porEmail.org_id === orgId ? porEmail.id : null
+  }
+  const kiteprop = await new D1OrgIntegrationRepository(env.DB).findByOrgAndProvider(orgId, 'kiteprop').catch(() => null)
+  const config = (kiteprop?.getConfig() ?? {}) as { agent_map?: Record<string, string> }
+  const mapa = config.agent_map ?? {}
+  const desdeKiteprop = mapa[pedido]
+  if (!desdeKiteprop) return null
+  const mapeado = await new D1UserRepository(env.DB).findById(desdeKiteprop, orgId).catch(() => null)
+  return mapeado?.id ?? null
+}
+
 function ingestor(env: Env) {
   return new IngestInboundMessageUseCase(
     new D1ConversationRepository(env.DB),
@@ -866,17 +1049,31 @@ async function trasIngerir(
     }),
   })
 
+  // En vivo: la bandeja de quien corresponda muestra el mensaje al instante.
+  const tiempoReal = crearPublicadorTiempoReal(env)
+  await tiempoReal.publicar(orgId, {
+    tipo: 'conversacion', conversationId: r.conversation.id, assigneeId: r.assigneeId ?? null,
+  })
+
   // Sólo cuando el cliente toma la palabra: cinco mensajes seguidos son un aviso.
   if (r.abreTurno) {
-    await notificador(env).nuevoMensaje({
+    const avisados = await notificador(env).nuevoMensaje({
       orgId,
       conversationId: r.conversation.id,
       assigneeId: r.assigneeId ?? null,
       quien: remitente.quien,
       texto: r.message.content,
       tipoAdjunto: r.message.attachments[0]?.type ?? null,
-    }).catch(() => 0)
+    }).catch(() => [] as string[])
+    if (avisados.length) await tiempoReal.publicar(orgId, { tipo: 'aviso', userIds: avisados })
   }
+}
+
+/** El bot tocó una conversación: aviso en vivo a la bandeja. */
+function avisarConversacionBot(env: Env, orgId: string, conv: { id: string; assignee_id: string | null }, previo?: string | null) {
+  return crearPublicadorTiempoReal(env).publicar(orgId, {
+    tipo: 'conversacion', conversationId: conv.id, assigneeId: conv.assignee_id, previoAssigneeId: previo ?? null,
+  })
 }
 
 // ── INTEGRATION API: IMPORT LEADS (/v1/leads) — Bearer JWT ───────

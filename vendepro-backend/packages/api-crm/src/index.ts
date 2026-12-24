@@ -13,8 +13,9 @@ import {
   D1WebhookRepository, D1WebhookDeliveryRepository, HttpWebhookSender,
   D1NotificationRepository,
   D1ConversationRepository, D1MessageRepository, createMessagingGateway,
-  WahaSessionClient, WHATSAPP_PROVIDER, parseConfig, sessionDeOrg,
+  WahaSessionClient, WHATSAPP_PROVIDER, parseConfig, sessionDeOrg, providerDeCanal,
   META_PROVIDER, MetaPageConnectorHttp,
+  crearPublicadorTiempoReal, emitirTicket, verificarTicket,
   D1OrgIntegrationRepository, D1IntegrationLinkRepository, D1IntegrationSyncLogRepository,
   KitepropMcpClient,
   D1UserIntegrationRepository, GoogleCalendarHttpClient, buildGoogleAuthUrl, GoogleDriveStorage,
@@ -66,7 +67,7 @@ import {
   GetEmailCampaignUseCase, DeleteEmailCampaignUseCase, CancelEmailCampaignUseCase,
   PreviewCampaignAudienceUseCase, QueueCampaignSendUseCase, ProcessEmailQueueUseCase,
   alcanceDe, puedeVerRegistro, duenoAlCrear,
-  puedeVerConversacion, puedeAsignarConversacion, bandejaDe,
+  puedeVerConversacion, puedeAsignarConversacion, bandejaDe, SetConversationLabelsUseCase, DomainError,
 } from '@vendepro/core'
 import {
   CreateLandingFromTemplateUseCase, UpdateLandingBlocksUseCase, AddBlockUseCase,
@@ -101,6 +102,9 @@ type Env = {
   WAHA_API_KEY?: string
   // A dónde avisa WAHA cada mensaje entrante (el worker público).
   INBOX_WEBHOOK_URL?: string
+  // Durable Object de tiempo real (un hub por inmobiliaria). Opcional: sin
+  // el binding la bandeja sigue andando con la consulta periódica.
+  INBOX_HUB?: DurableObjectNamespace
 }
 type AuthVars = { Variables: { userId: string; userRole: string; orgId: string } }
 
@@ -110,12 +114,16 @@ app.use('*', corsMiddleware)
 app.onError(errorHandler)
 
 const GOOGLE_CALLBACK_PATH = '/integrations/google/callback'
+const REALTIME_PATH = '/realtime'
 
 // Apply auth to all routes
 app.use('*', async (c, next) => {
   // El callback OAuth llega por redirect del navegador (sin Bearer): se
   // autentica con el JWT firmado que viaja en `state`.
   if (c.req.path === GOOGLE_CALLBACK_PATH) return next()
+  // El WebSocket de tiempo real no puede mandar Authorization: se autentica
+  // con el ticket de un minuto que viaja en la URL (ver /realtime/ticket).
+  if (c.req.path === REALTIME_PATH) return next()
   const authService = new JwtAuthService(c.env.JWT_SECRET)
   return createAuthMiddleware(authService)(c, next)
 })
@@ -275,6 +283,12 @@ app.post('/leads/assign', async (c) => {
       trigger: 'lead.assigned',
       entityType: 'lead',
       entityId: result.leadId,
+    }))
+  }
+  // La campana del agente se entera en el momento, no al minuto.
+  if (result.notified) {
+    await runInBackground(c, crearPublicadorTiempoReal(c.env).publicar(c.get('orgId'), {
+      tipo: 'aviso', userIds: [result.toAgentId],
     }))
   }
   return c.json(result)
@@ -454,6 +468,75 @@ app.post('/integrations/meta/connect', async (c) => {
   }
 })
 
+// ── INSTAGRAM Y MESSENGER (Meta) ───────────────────────────────
+// Por ahora se conectan pegando el id de la cuenta y el page access token que
+// se sacan del panel de Meta. El "Continuar con Facebook" (OAuth) necesita la
+// app de Meta aprobada; cuando esté, reemplaza este formulario y guarda lo mismo.
+const NOMBRE_CANAL: Record<string, string> = { whatsapp: 'WhatsApp', instagram: 'Instagram', facebook: 'Messenger' }
+const canalMeta = (valor: string | undefined) =>
+  valor === 'instagram' || valor === 'facebook' ? valor : null
+
+app.get('/integrations/meta/:canal', async (c) => {
+  const denied = requireAdmin(c); if (denied) return denied
+  const canal = canalMeta(c.req.param('canal'))
+  if (!canal) return c.json({ error: 'Canal inválido' }, 400)
+  const integracion = await new D1OrgIntegrationRepository(c.env.DB)
+    .findByOrgAndProvider(c.get('orgId'), providerDeCanal(canal))
+    .catch(() => null)
+  if (!integracion) return c.json({ configurado: false })
+  const config = parseConfig(integracion.config_json)
+  return c.json({
+    // La fila de Instagram puede existir sólo por la página de Lead Ads: sin
+    // la cuenta cargada, el canal de mensajes todavía no está conectado.
+    configurado: !!config.account_id,
+    enabled: integracion.enabled,
+    account_id: config.account_id ?? null,
+    // El token no vuelve: se guarda cifrado y sólo se reemplaza.
+    tiene_token: !!integracion.credentials_encrypted,
+  })
+})
+
+app.put('/integrations/meta/:canal', async (c) => {
+  const denied = requireAdmin(c); if (denied) return denied
+  const canal = canalMeta(c.req.param('canal'))
+  if (!canal) return c.json({ error: 'Canal inválido' }, 400)
+  const body = (await c.req.json().catch(() => null)) as any
+  const cuenta = String(body?.account_id ?? '').trim()
+  if (!/^\d{5,}$/.test(cuenta)) {
+    return c.json({ error: canal === 'facebook' ? 'El id de la página es un número largo' : 'El id de la cuenta de Instagram es un número largo' }, 400)
+  }
+
+  const repo = new D1OrgIntegrationRepository(c.env.DB)
+  const provider = providerDeCanal(canal)
+  const previa = await repo.findByOrgAndProvider(c.get('orgId'), provider).catch(() => null)
+  // Sin token nuevo se conserva el guardado (el form nunca lo muestra).
+  const credenciales = body?.page_access_token
+    ? await encrypt(String(body.page_access_token).trim(), c.env.JWT_SECRET)
+    : previa?.credentials_encrypted ?? null
+  if (!credenciales) return c.json({ error: 'Falta el page access token' }, 400)
+
+  // La misma cuenta no puede quedar en dos inmobiliarias: el webhook de Meta
+  // no dice de qué org es y el mensaje caería en la primera que aparezca.
+  const otras = await repo.findEnabledByProvider(provider).catch(() => [])
+  if (otras.some(i => i.org_id !== c.get('orgId') && String(parseConfig(i.config_json).account_id ?? '') === cuenta)) {
+    return c.json({ error: 'Esa cuenta ya está conectada en otra inmobiliaria' }, 409)
+  }
+
+  await repo.save(OrgIntegration.create({
+    id: previa?.id ?? new CryptoIdGenerator().generate(),
+    org_id: c.get('orgId'),
+    provider,
+    name: NOMBRE_CANAL[canal],
+    credentials_encrypted: credenciales,
+    // La fila de Instagram la comparte la página conectada para Lead Ads
+    // (`page_id`, `lead_owner_id`): pisarla entera cortaría la entrada de leads.
+    config_json: JSON.stringify({ ...(previa ? parseConfig(previa.config_json) : {}), account_id: cuenta }),
+    enabled: body?.enabled !== false,
+    created_at: previa?.created_at,
+  }))
+  return c.json({ ok: true })
+})
+
 /**
  * Conectar WhatsApp en un paso: deja la configuración lista, crea la sesión
  * de esta inmobiliaria en el WAHA de la plataforma y devuelve el QR.
@@ -581,6 +664,43 @@ async function sessionClient(c: any): Promise<WahaSessionClient | null> {
   return new WahaSessionClient(baseUrl, apiKey, config.session ?? sessionDeOrg(c.get('orgId')))
 }
 
+// ── TIEMPO REAL ────────────────────────────────────────────────
+// La bandeja y la campana se enteran al instante de lo que pasa, por un
+// WebSocket a un Durable Object por inmobiliaria (InboxHub). El aviso no
+// trae datos: dice qué cambió y la pantalla lo pide por la API de siempre.
+
+// Paso 1: con la sesión normal, un ticket de un minuto para conectarse.
+app.post('/realtime/ticket', async (c) => {
+  if (!c.env.INBOX_HUB) return c.json({ error: 'Tiempo real no disponible' }, 503)
+  const ticket = await emitirTicket(c.env.JWT_SECRET, {
+    userId: c.get('userId'),
+    orgId: c.get('orgId'),
+    veTodo: bandejaDe({ role: c.get('userRole'), userId: c.get('userId') }) === undefined,
+  })
+  return c.json({ ticket })
+})
+
+// Paso 2: el WebSocket, con el ticket en la URL. Se pasa al hub de SU org.
+app.get(REALTIME_PATH, async (c) => {
+  if (!c.env.INBOX_HUB) return c.json({ error: 'Tiempo real no disponible' }, 503)
+  if (c.req.header('Upgrade') !== 'websocket') return c.json({ error: 'Se esperaba un WebSocket' }, 426)
+  const datos = await verificarTicket(c.env.JWT_SECRET, c.req.query('ticket') ?? '')
+  if (!datos) return c.json({ error: 'Ticket vencido o inválido' }, 401)
+
+  const hub = c.env.INBOX_HUB.get(c.env.INBOX_HUB.idFromName(datos.orgId))
+  const headers = new Headers(c.req.raw.headers)
+  headers.set('X-User-Id', datos.userId)
+  headers.set('X-Ve-Todo', datos.veTodo ? '1' : '0')
+  return hub.fetch(new Request('https://hub/conectar', { headers }))
+})
+
+/** Avisa en vivo que cambió una conversación (best-effort, fuera de la respuesta). */
+function avisarConversacion(c: any, conv: { id: string; assignee_id: string | null }, previo?: string | null) {
+  return runInBackground(c, crearPublicadorTiempoReal(c.env).publicar(c.get('orgId'), {
+    tipo: 'conversacion', conversationId: conv.id, assigneeId: conv.assignee_id, previoAssigneeId: previo ?? null,
+  }))
+}
+
 // ── INBOX ──────────────────────────────────────────────────────
 // Permisos (ver conversation-access en core): admin/owner/supervisor ven todo;
 // el agente, sólo lo que le delegaron. Sin esto un agente leía cualquier hilo
@@ -601,18 +721,56 @@ async function conversacionVisible(c: any) {
 const NO_ENCONTRADA = { error: 'Conversación no encontrada' }
 
 // Bandeja: la lista que ve el agente, con filtros por estado y asignado.
+// Carpetas: `mias` (asignadas a quien pregunta), `sin_asignar` (la cola) y
+// `todas`. Un agente tiene sólo "mías" — la regla de bandejaDe pisa lo que
+// pida, así que la carpeta es comodidad y no un permiso.
 app.get('/conversations', async (c) => {
-  const { status, channel, assignee_id, unassigned } = c.req.query()
+  const { status, channel, assignee_id, unassigned, carpeta, q, label } = c.req.query()
   const propias = bandejaDe(actorInbox(c))
+  const asignadoA = propias
+    ?? (carpeta === 'mias' ? c.get('userId') : assignee_id)
   const repo = new D1ConversationRepository(c.env.DB)
   const conversaciones = await repo.findByOrg(c.get('orgId'), {
     status: status as any,
     channel: channel as any,
     // Un agente no puede pedir la bandeja de otro ni la cola cambiando el query.
-    assignee_id: propias ?? assignee_id,
-    unassigned: propias ? false : unassigned === '1',
+    assignee_id: asignadoA,
+    unassigned: propias ? false : (carpeta === 'sin_asignar' || unassigned === '1'),
+    search: q || undefined,
+    label: label || undefined,
   })
   return c.json(conversaciones.map(cv => ({ ...cv.toObject(), window_open: cv.isWindowOpen() })))
+})
+
+// Contadores de las carpetas y etiquetas en uso, para armar la bandeja.
+app.get('/conversations/carpetas', async (c) => {
+  const actor = actorInbox(c)
+  const repo = new D1ConversationRepository(c.env.DB)
+  const [conteos, etiquetas] = await Promise.all([
+    repo.countOpenByFolder(c.get('orgId'), actor.userId),
+    repo.findLabels(c.get('orgId')),
+  ])
+  // Un agente sólo tiene su carpeta: no se le cuenta la cola ni el total.
+  const veTodas = bandejaDe(actor) === undefined
+  return c.json({
+    reparte: veTodas,
+    carpetas: veTodas ? conteos : { mias: conteos.mias },
+    etiquetas,
+  })
+})
+
+// Reemplaza las etiquetas de una conversación (la lista completa, como el bot).
+app.post('/conversations/:id/labels', async (c) => {
+  if (!(await conversacionVisible(c))) return c.json(NO_ENCONTRADA, 404)
+  const body = (await c.req.json().catch(() => ({}))) as any
+  if (!Array.isArray(body?.labels)) return c.json({ error: 'labels tiene que ser una lista' }, 400)
+  const labels = body.labels
+    .filter((l: unknown): l is string => typeof l === 'string')
+    .map((l: string) => l.trim().slice(0, 40))
+  const conv = await new SetConversationLabelsUseCase(new D1ConversationRepository(c.env.DB))
+    .execute(c.req.param('id'), c.get('orgId'), labels)
+  await avisarConversacion(c, conv)
+  return c.json({ id: conv.id, labels: conv.labels })
 })
 
 // El hilo completo de una conversación.
@@ -639,6 +797,8 @@ app.post('/conversations/:id/assignments', async (c) => {
     new D1ConversationRepository(c.env.DB),
     new D1UserRepository(c.env.DB),
   ).execute(c.req.param('id'), c.get('orgId'), nuevo)
+  // El dueño anterior también se entera: la conversación sale de su bandeja.
+  await avisarConversacion(c, asignada, conv.assignee_id)
   return c.json({ id: asignada.id, assignee_id: asignada.assignee_id })
 })
 
@@ -648,6 +808,7 @@ app.post('/conversations/:id/toggle_status', async (c) => {
   const body = (await c.req.json().catch(() => ({}))) as any
   const conv = await new ToggleConversationStatusUseCase(new D1ConversationRepository(c.env.DB))
     .execute(c.req.param('id'), c.get('orgId'), body?.status)
+  await avisarConversacion(c, conv)
   return c.json({ id: conv.id, status: conv.status })
 })
 
@@ -662,11 +823,14 @@ app.post('/conversations/:id/messages', async (c) => {
   }
   // Contestar desde el número de la inmobiliaria en nombre de otro agente es
   // peor que leer: el cliente lo recibe.
-  if (!(await conversacionVisible(c))) return c.json(NO_ENCONTRADA, 404)
+  const charla = await conversacionVisible(c)
+  if (!charla) return c.json(NO_ENCONTRADA, 404)
 
-  const gateway = await createMessagingGateway(c.env, orgId)
+  // Por el canal de la conversación. Antes salía siempre por WhatsApp: una
+  // respuesta a un cliente de Instagram no llegaba.
+  const gateway = await createMessagingGateway(c.env, orgId, charla.channel)
   if (!gateway) {
-    return c.json({ error: 'La inmobiliaria no tiene WhatsApp configurado' }, 409)
+    return c.json({ error: `La inmobiliaria no tiene ${NOMBRE_CANAL[charla.channel] ?? 'el canal'} conectado` }, 409)
   }
 
   const useCase = new SendMessageUseCase(
@@ -675,13 +839,22 @@ app.post('/conversations/:id/messages', async (c) => {
     gateway,
     new CryptoIdGenerator(),
   )
-  const result = await useCase.execute({
-    conversationId: c.req.param('id'),
-    orgId,
-    text: body.content,
-    senderType: 'agent',
-    senderId: c.get('userId'),
-  })
+  // Un error del proveedor (token vencido, número desconectado) vuelve como
+  // 502 con su motivo: antes llegaba "Internal server error" y el agente no
+  // sabía si reintentar o avisar. Los errores de dominio siguen su curso.
+  let result
+  try {
+    result = await useCase.execute({
+      conversationId: c.req.param('id'),
+      orgId,
+      text: body.content,
+      senderType: 'agent',
+      senderId: c.get('userId'),
+    })
+  } catch (e: any) {
+    if (e instanceof DomainError) throw e
+    return c.json({ error: `No se pudo enviar: ${e?.message ?? 'el proveedor no respondió'}` }, 502)
+  }
 
   // El bot escucha también los salientes: así se entera de que contestó un
   // humano y se pausa solo (esa lógica ya vive en n8n).
@@ -702,6 +875,7 @@ app.post('/conversations/:id/messages', async (c) => {
     }),
   }))
 
+  await avisarConversacion(c, charla)
   return c.json(result, 201)
 })
 
@@ -2307,3 +2481,7 @@ async function scheduled(event: ScheduledEvent, env: Env, ctx: ExecutionContext)
 // El default sigue siendo la app de Hono (los tests usan app.request) con el
 // handler `scheduled` adosado: wrangler resuelve default.fetch y default.scheduled.
 export default Object.assign(app, { scheduled })
+
+// El Durable Object de tiempo real vive en este worker; api-public lo usa
+// por binding con `script_name`.
+export { InboxHub } from '@vendepro/infrastructure'
