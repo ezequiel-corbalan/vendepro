@@ -1,5 +1,5 @@
 import { Lead } from '@vendepro/core'
-import type { LeadRepository, LeadFilters } from '@vendepro/core'
+import type { LeadRepository, LeadFilters, NewBuyerLeadPropertyRow } from '@vendepro/core'
 
 export class D1LeadRepository implements LeadRepository {
   constructor(private readonly db: D1Database) {}
@@ -137,6 +137,22 @@ export class D1LeadRepository implements LeadRepository {
       .bind(contactId, orgId)
       .first() as any
     return row ? this.toEntity(row) : null
+  }
+
+  async findNewBuyerLeadsWithProperty(orgId: string): Promise<NewBuyerLeadPropertyRow[]> {
+    const rows = (await this.db
+      .prepare(`
+        SELECT l.id as lead_id, l.assigned_to, p.id as property_id,
+               p.agent_id as property_agent_id, COALESCE(p.source, 'manual') as property_source
+        FROM leads l
+        JOIN lead_properties lp ON lp.lead_id = l.id AND lp.org_id = l.org_id
+        JOIN properties p ON p.id = lp.property_id AND p.org_id = l.org_id
+        WHERE l.org_id = ? AND l.pipeline = 'comprador' AND l.stage = 'nuevo'
+        ORDER BY lp.created_at ASC
+      `)
+      .bind(orgId)
+      .all()).results as any[]
+    return rows as NewBuyerLeadPropertyRow[]
   }
 
   async exportAllWithAssignedName(orgId: string): Promise<Array<Record<string, unknown>>> {

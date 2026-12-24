@@ -26,7 +26,9 @@ Campos principales:
 - Comerciales: `asking_price`, `currency` (USD|ARS), `operation_type` + `operation_type_id`, `commercial_stage` + `commercial_stage_id`, `status` + `status_id`
 - Datos: `rooms`, `size_m2`
 - Propietario: `owner_name`, `owner_phone`, `owner_email`, `contact_id`
+- `listing_url` (migración 069): link del aviso en el portal o la web; es la variable `{{link}}` de los mensajes de WhatsApp. Ver [[Dominio-Leads]].
 - Origen: `lead_id` (de qué lead vino), `agent_id` (responsable)
+  - El `agent_id` decide a quién le entra el lead comprador que consulta por la propiedad; se carga en lote con la planilla de responsables. Ver [[Dominio-Leads]] § "Lead comprador → responsable de la propiedad".
 - Mandato: `auth_start_date`, `auth_duration_days` (default 180). Vencimiento = inicio + plazo
   (`authorizationExpiry` en `core/src/domain/rules/authorization-rules.ts`, misma cuenta que el
   barrido cron). El aviso "Autorización por vencer" (trigger `property.publicacion_vencida`, la

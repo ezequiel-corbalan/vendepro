@@ -55,7 +55,7 @@ import {
   TestWebhookUseCase, ListWebhookDeliveriesUseCase,
   SaveOrgIntegrationUseCase, GetOrgIntegrationUseCase,
   TestKitepropConnectionUseCase, SyncKitepropContactsUseCase,
-  GetKitepropAgentsUseCase, SaveAgentMapUseCase,
+  GetKitepropAgentsUseCase, SaveAgentMapUseCase, ImportPropertyResponsablesUseCase,
   GetGoogleIntegrationUseCase, ConnectGoogleCalendarUseCase,
   ImportGoogleCalendarEventsUseCase,
   DisconnectGoogleCalendarUseCase, SaveGoogleIntegrationSettingsUseCase,
@@ -150,15 +150,41 @@ app.get('/leads', async (c) => {
   if (id) {
     const lead = await leadVisible(c, id)
     if (!lead) return c.json({ error: 'Lead no encontrado' }, 404)
-    return c.json(lead.toObject?.() ?? lead)
+    const obj = lead.toObject?.() ?? lead
+    if (obj.pipeline !== 'comprador') return c.json(obj)
+    return c.json(withInterestProperty([obj], await latestInterestProperties(c.env.DB, c.get('orgId')))[0])
   }
   const useCase = new GetLeadsUseCase(new D1LeadRepository(c.env.DB))
   // Sin ?pipeline devuelve ambos (backward-compat con export/AI panel).
   const leads = await useCase.execute(c.get('orgId'), {
     stage, search, pipeline, agent_id: alcanceDe(actorCrm(c), agent_id),
   })
-  return c.json(leads.map(l => l.toObject?.() ?? l))
+  const rows = leads.map(l => l.toObject?.() ?? l)
+  if (pipeline === 'vendedor' || !rows.some((l: any) => l.pipeline === 'comprador')) return c.json(rows)
+  return c.json(withInterestProperty(rows, await latestInterestProperties(c.env.DB, c.get('orgId'))))
 })
+
+/**
+ * Última propiedad por la que consultó cada lead comprador. El botón de WhatsApp
+ * la usa para escribir la dirección y el link del aviso en el mensaje. Si la
+ * consulta falla, los leads salen igual, sin esos dos datos.
+ */
+async function latestInterestProperties(db: D1Database, orgId: string) {
+  try {
+    return await new D1LeadPropertyRepository(db).findLatestPropertyByLead(orgId)
+  } catch {
+    return {}
+  }
+}
+
+function withInterestProperty(leads: any[], byLead: Record<string, { address: string | null; listing_url: string | null }>) {
+  return leads.map((l) => {
+    const prop = l.pipeline === 'comprador' ? byLead[l.id] : undefined
+    return prop
+      ? { ...l, interest_property_address: prop.address, interest_property_link: prop.listing_url }
+      : l
+  })
+}
 
 app.post('/leads', async (c) => {
   const body = (await c.req.json()) as any
@@ -1274,6 +1300,28 @@ app.put('/integrations/kiteprop/agent-map', async (c) => {
   const map = (body.map && typeof body.map === 'object') ? body.map as Record<string, string> : {}
   const useCase = new SaveAgentMapUseCase(new D1OrgIntegrationRepository(c.env.DB))
   const result = await useCase.execute({ orgId: c.get('orgId'), map })
+  return c.json(result, result.ok ? 200 : 400)
+})
+
+// Planilla de responsables: id de aviso KiteProp → agente a cargo. Los leads
+// compradores nuevos se le asignan al responsable de la propiedad consultada.
+app.put('/integrations/kiteprop/property-responsables', async (c) => {
+  const denied = requireAdmin(c); if (denied) return denied
+  const body = (await c.req.json().catch(() => ({}))) as any
+  const text = typeof body.text === 'string' ? body.text : ''
+  if (text.length > 500_000) return c.json({ ok: false, error: 'La planilla es demasiado grande' }, 400)
+  const useCase = new ImportPropertyResponsablesUseCase(
+    new D1OrgIntegrationRepository(c.env.DB),
+    new D1UserRepository(c.env.DB),
+    new D1PropertyLinkRepository(c.env.DB),
+    new D1PropertyRepository(c.env.DB),
+    new D1LeadRepository(c.env.DB),
+  )
+  const result = await useCase.execute({
+    orgId: c.get('orgId'),
+    text,
+    name_map: (body.name_map && typeof body.name_map === 'object') ? body.name_map as Record<string, string> : undefined,
+  })
   return c.json(result, result.ok ? 200 : 400)
 })
 

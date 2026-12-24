@@ -333,7 +333,7 @@ export default function PropiedadDetailPage() {
       <div className="mt-6">
         <VisitFormsSection propertyId={id} refreshKey={visitRefreshKey} />
 
-        <InterestedLeadsSection propertyId={id} />
+        <InterestedLeadsSection propertyId={id} propertyAddress={property?.address} propertyLink={property?.listing_url} />
       </div>
 
       {showGenerate && (

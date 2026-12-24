@@ -34,6 +34,14 @@ export interface LeadPropertyWithProperty {
   property_asking_price: number | null
   property_currency: string | null
   property_source: string
+  /** Link del aviso de la propiedad (para el mensaje de WhatsApp). */
+  property_listing_url: string | null
+}
+
+/** Última propiedad por la que consultó un lead: lo que necesita el botón de WhatsApp. */
+export interface LeadInterestProperty {
+  address: string | null
+  listing_url: string | null
 }
 
 export interface LeadPropertyRepository {
@@ -44,6 +52,8 @@ export interface LeadPropertyRepository {
   findByLeadWithProperty(leadId: string, orgId: string): Promise<LeadPropertyWithProperty[]>
   /** Leads interesados en una propiedad (JOIN leads + users) para la pestaña Interesados. */
   findInterestedByProperty(propertyId: string, orgId: string): Promise<InterestedLeadRow[]>
+  /** lead_id → última propiedad de interés, para todos los leads de la org (listado). */
+  findLatestPropertyByLead(orgId: string): Promise<Record<string, LeadInterestProperty>>
   save(leadProperty: LeadProperty): Promise<void>
   delete(id: string, orgId: string): Promise<void>
 }

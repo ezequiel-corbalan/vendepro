@@ -77,7 +77,9 @@ function normalizeName(s: string): string {
  * Sincroniza KiteProp → VendéPro.
  *
  * - auto/manual: MESSAGE-DRIVEN. Recorre las consultas de portal (search_messages).
- *   Cada consulta enriquece al contacto con el agente real (mapeado por email),
+ *   Cada consulta enriquece al contacto con el agente real: el RESPONSABLE de la
+ *   propiedad consultada (planilla de responsables / ficha de la propiedad) y,
+ *   si no hay uno conocido, el agente de KiteProp mapeado por email,
  *   el portal de origen y el texto del mensaje + la propiedad consultada.
  *   Además (config.create_buyer_leads, default ON) crea el LEAD COMPRADOR:
  *   un solo lead comprador abierto por contacto; cada consulta suma la propiedad
@@ -119,6 +121,8 @@ export class SyncKitepropContactsUseCase {
   private agentCache = new Map<string, string | null>() // clave agente KiteProp → user.id VendéPro
   private orgUsers: Array<{ id: string; email: string; full_name: string }> | null = null
   private agentMap: Record<string, string> = {} // config: id agente KiteProp → id usuario VendéPro
+  private propertyAgentMap: Record<string, string> = {} // config: id aviso KiteProp → responsable (planilla)
+  private responsableCache = new Map<string, string | null>() // id aviso KiteProp → responsable resuelto
   private createBuyerLeads = false // resuelto por corrida en execute()
   private reassignBuyerLeads = false // re-proceso ("Re-procesar consultas"): re-atribuye leads ya creados
 
@@ -128,6 +132,7 @@ export class SyncKitepropContactsUseCase {
     this.localPropertyCache.clear()
     this.contactAgentCache.clear()
     this.agentCache.clear()
+    this.responsableCache.clear()
     this.orgUsers = null
 
     const integration = await this.integrationRepo.findByOrgAndProvider(input.orgId, PROVIDER)
@@ -143,6 +148,8 @@ export class SyncKitepropContactsUseCase {
 
     const config = integration.getConfig()
     this.agentMap = (config.agent_map && typeof config.agent_map === 'object') ? (config.agent_map as Record<string, string>) : {}
+    this.propertyAgentMap = (config.property_agent_map && typeof config.property_agent_map === 'object')
+      ? (config.property_agent_map as Record<string, string>) : {}
     // Leads compradores: default ON, solo en incremental (auto/manual) — enrich
     // recorre TODO el histórico y crearía leads para consultas viejas.
     this.createBuyerLeads =
@@ -245,7 +252,13 @@ export class SyncKitepropContactsUseCase {
   /** Crea o enriquece el contacto con los datos de una consulta de portal. */
   private async processMessage(orgId: string, apiKey: string, adminId: string, msg: KitepropMessageDTO, acc?: RunAcc): Promise<'created' | 'enriched' | 'skipped'> {
     const propRef = msg.property_id != null ? await this.getPropertyCached(apiKey, msg.property_id) : null
-    const agentId = await this.resolveAgentForContact(orgId, apiKey, msg.contact.external_id, propRef)
+    // El responsable de la propiedad consultada manda. Sólo si la propiedad no
+    // tiene uno conocido se cae al agente que KiteProp le puso al contacto.
+    const responsable = msg.property_id != null
+      ? await this.resolvePropertyResponsable(orgId, String(msg.property_id), propRef)
+      : null
+    const agentId = responsable
+      ?? await this.resolveAgentForContact(orgId, apiKey, msg.contact.external_id, propRef)
     const line = this.enrichedNote(msg, propRef)
     const portal = msg.source || null
 
@@ -264,12 +277,21 @@ export class SyncKitepropContactsUseCase {
       const existing = await this.contactRepo.findById(existingId, orgId)
       if (existing) {
         const o = existing.toObject()
+        // Quien ya atiende a la persona la sigue atendiendo: si tiene un lead
+        // comprador abierto, una consulta por la propiedad de otro responsable
+        // suma la propiedad al lead pero no le cambia el agente al contacto.
+        let contactAgent = agentId ?? o.agent_id
+        if (responsable && o.agent_id && this.leadRepo) {
+          try {
+            if (await this.leadRepo.findOpenBuyerByContact(existingId, orgId)) contactAgent = o.agent_id
+          } catch { /* sin dato: se comporta como antes */ }
+        }
         const enriched = Contact.create({
           ...o,
           // El portal real reemplaza el 'kiteprop' genérico; nunca lo borra si ya era un portal.
           source: portal ?? o.source,
           // Solo pisamos el agente si mapeamos uno real (no admin/fallback).
-          agent_id: agentId ?? o.agent_id,
+          agent_id: contactAgent,
           notes: this.prependNote(o.notes, line),
         })
         await this.contactRepo.save(enriched)
@@ -301,8 +323,10 @@ export class SyncKitepropContactsUseCase {
     // Re-proceso: re-asigna el lead comprador ya existente si el mapeo resuelve
     // ahora un agente distinto. Solo con agente MAPEADO (agentId != null) — nunca
     // reasigna hacia el admin/fallback, así no empeora una asignación correcta.
+    // Cuando el agente sale del responsable de la propiedad sólo se mueven los
+    // leads en `nuevo`: uno en gestión se queda con quien lo está atendiendo.
     if (this.reassignBuyerLeads && agentId) {
-      await this.reassignOpenBuyerLead(orgId, contactId, agentId)
+      await this.reassignOpenBuyerLead(orgId, contactId, agentId, !!responsable)
     }
 
     // Lead comprador: best-effort — un fallo acá NUNCA voltea el contacto ya creado.
@@ -508,6 +532,10 @@ export class SyncKitepropContactsUseCase {
       status_id: 1,
     })
     await this.propertyRepo.save(property)
+    // Link del aviso: aparte y best-effort (columna de la migración 069).
+    if (dto.listing_url) {
+      try { await this.propertyRepo.update(id, orgId, { listing_url: dto.listing_url }) } catch { /* sin link */ }
+    }
     return id
   }
 
@@ -540,6 +568,46 @@ export class SyncKitepropContactsUseCase {
   // ─────────────────────────── Mapeo de agente ───────────────────────────
 
   /**
+   * Responsable de la propiedad consultada, o null si no hay uno confiable.
+   *
+   * - Propiedad ya vinculada a una local: vale el `agent_id` de la propiedad en
+   *   VendéPro (se puede corregir desde su ficha), siempre que sea confiable: el
+   *   aviso está en la planilla de responsables, o la propiedad se cargó a mano
+   *   acá. Una importada sola de KiteProp y fuera de la planilla tiene un agente
+   *   adivinado en su momento: no cuenta.
+   * - Todavía no vinculada: la planilla (`property_agent_map`), o la captación
+   *   propia que coincide por dirección.
+   *
+   * Sólo devuelve usuarios activos de la org.
+   */
+  private async resolvePropertyResponsable(orgId: string, externalId: string, propRef: KitepropPropertyDTO | null): Promise<string | null> {
+    if (this.responsableCache.has(externalId)) return this.responsableCache.get(externalId)!
+
+    const fromSheet = this.propertyAgentMap[externalId] ?? null
+    let userId: string | null = null
+    try {
+      if (this.propertyLinkRepo && this.propertyRepo) {
+        const localId = await this.propertyLinkRepo.findPropertyId(orgId, PROVIDER, externalId)
+        if (localId) {
+          const local = await this.propertyRepo.findById(localId, orgId)
+          if (local?.agent_id && (fromSheet || local.source !== 'kiteprop')) userId = local.agent_id
+        } else if (!fromSheet && propRef?.address) {
+          const own = await this.propertyRepo.findByNormalizedAddress(orgId, propRef.address)
+          if (own?.agent_id && own.source !== 'kiteprop') userId = own.agent_id
+        }
+      }
+    } catch { /* sin base seguimos con la planilla */ }
+    userId = userId ?? fromSheet
+
+    if (userId) {
+      const users = await this.getOrgUsers(orgId)
+      if (!users.some((u) => u.id === userId)) userId = null
+    }
+    this.responsableCache.set(externalId, userId)
+    return userId
+  }
+
+  /**
    * Resuelve el usuario de VendéPro para un contacto. Prioridad:
    * 1) agente ASIGNADO al contacto en KiteProp (get_contact.assigned_user)
    * 2) agente de la PROPIEDAD consultada (respaldo)
@@ -566,11 +634,11 @@ export class SyncKitepropContactsUseCase {
   }
 
   /** Re-asigna el lead comprador abierto de un contacto al agente resuelto (re-proceso). */
-  private async reassignOpenBuyerLead(orgId: string, contactId: string, agentId: string): Promise<void> {
+  private async reassignOpenBuyerLead(orgId: string, contactId: string, agentId: string, onlyNew = false): Promise<void> {
     if (!this.leadRepo) return
     try {
       const lead = await this.leadRepo.findOpenBuyerByContact(contactId, orgId)
-      if (lead && lead.assigned_to !== agentId) {
+      if (lead && lead.assigned_to !== agentId && (!onlyNew || lead.stage === 'nuevo')) {
         lead.update({ assigned_to: agentId })
         await this.leadRepo.save(lead)
       }

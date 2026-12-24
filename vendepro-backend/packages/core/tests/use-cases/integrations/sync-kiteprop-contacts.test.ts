@@ -575,3 +575,132 @@ describe('SyncKitepropContactsUseCase — leads compradores', () => {
     expect(mockLeadPropertyRepo.save).not.toHaveBeenCalled()
   })
 })
+
+// ─────────────── RESPONSABLE DE LA PROPIEDAD (planilla) ───────────────
+
+describe('SyncKitepropContactsUseCase — responsable de la propiedad', () => {
+  const users = [
+    { id: 'user-rocio', email: 'rocio@mg.com', full_name: 'Rocio Corbalan' },
+    { id: 'user-andres', email: 'andres@dein.com', full_name: 'Andrés Giunta' },
+  ]
+  const withSheet = (map: Record<string, string>) =>
+    integration({ config_json: JSON.stringify({ property_agent_map: map }) })
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    idCounter = 0
+    mockIds.generate.mockImplementation(() => `gen-${++idCounter}`)
+    mockIntegrationRepo.findByOrgAndProvider.mockResolvedValue(withSheet({ '501': 'user-rocio' }))
+    mockIntegrationRepo.save.mockResolvedValue(undefined)
+    mockLinkRepo.findContactId.mockResolvedValue(null)
+    mockLinkRepo.findContactIds.mockResolvedValue({})
+    mockLinkRepo.save.mockResolvedValue(undefined)
+    mockSyncLogRepo.save.mockResolvedValue(undefined)
+    mockContactRepo.findById.mockResolvedValue(null)
+    mockContactRepo.findByEmailOrPhone.mockResolvedValue(null)
+    mockContactRepo.save.mockResolvedValue(undefined)
+    mockUserRepo.findFirstAdminByOrg.mockResolvedValue({ id: 'admin-1' })
+    mockUserRepo.findByEmail.mockResolvedValue(null)
+    mockUserRepo.findByOrg.mockResolvedValue(users)
+    // Aviso sin agente publicador: aísla la regla nueva de la anterior.
+    mockGateway.getProperty.mockResolvedValue(kpPropertyDto({ agent_email: null, agent_name: null }))
+    mockGateway.getContactAgent.mockResolvedValue(null)
+    mockGateway.fetchMessages.mockResolvedValue(page([kpMessage(1)]))
+    decrypt.mockResolvedValue('kp_key')
+    mockLeadRepo.findOpenBuyerByContact.mockResolvedValue(null)
+    mockLeadRepo.save.mockResolvedValue(undefined)
+    mockLeadPropertyRepo.findByLeadAndProperty.mockResolvedValue(null)
+    mockLeadPropertyRepo.save.mockResolvedValue(undefined)
+    mockPropertyLinkRepo.findPropertyId.mockResolvedValue(null)
+    mockPropertyLinkRepo.save.mockResolvedValue(undefined)
+    mockPropertyRepo.findById.mockResolvedValue(null)
+    mockPropertyRepo.findByNormalizedAddress.mockResolvedValue(null)
+    mockPropertyRepo.save.mockResolvedValue(undefined)
+  })
+
+  it('el lead va al responsable de la planilla, aunque KiteProp tenga otro agente en el contacto', async () => {
+    mockGateway.getContactAgent.mockResolvedValue({ external_id: '9', email: 'andres@dein.com', name: 'Andrés Giunta' })
+    mockUserRepo.findByEmail.mockResolvedValue({ id: 'user-andres' })
+
+    await makeBuyerUc().execute({ orgId: 'org_mg', mode: 'manual' })
+
+    expect(mockLeadRepo.save.mock.calls[0][0].assigned_to).toBe('user-rocio')
+    expect(mockContactRepo.save.mock.calls[0][0].agent_id).toBe('user-rocio')
+    // La propiedad importada nace con su responsable.
+    expect(mockPropertyRepo.save.mock.calls[0][0].agent_id).toBe('user-rocio')
+    // No hace falta preguntarle a KiteProp por el agente del contacto.
+    expect(mockGateway.getContactAgent).not.toHaveBeenCalled()
+  })
+
+  it('propiedad fuera de la planilla: sigue la regla anterior (agente del contacto en KiteProp)', async () => {
+    mockIntegrationRepo.findByOrgAndProvider.mockResolvedValue(withSheet({ '999': 'user-rocio' }))
+    mockGateway.getContactAgent.mockResolvedValue({ external_id: '9', email: 'andres@dein.com', name: 'Andrés Giunta' })
+    mockUserRepo.findByEmail.mockResolvedValue({ id: 'user-andres' })
+
+    await makeBuyerUc().execute({ orgId: 'org_mg', mode: 'manual' })
+    expect(mockLeadRepo.save.mock.calls[0][0].assigned_to).toBe('user-andres')
+  })
+
+  it('propiedad ya vinculada: manda el responsable que figura en la ficha de VendéPro', async () => {
+    // En la planilla dice Rocio, pero en la ficha lo corrigieron a Andrés.
+    mockPropertyLinkRepo.findPropertyId.mockResolvedValue('prop-local-1')
+    mockPropertyRepo.findById.mockResolvedValue({ id: 'prop-local-1', agent_id: 'user-andres', source: 'kiteprop' })
+
+    await makeBuyerUc().execute({ orgId: 'org_mg', mode: 'manual' })
+    expect(mockLeadRepo.save.mock.calls[0][0].assigned_to).toBe('user-andres')
+  })
+
+  it('propiedad importada sola de KiteProp y fuera de la planilla: su agente no cuenta', async () => {
+    mockIntegrationRepo.findByOrgAndProvider.mockResolvedValue(withSheet({}))
+    mockPropertyLinkRepo.findPropertyId.mockResolvedValue('prop-local-1')
+    mockPropertyRepo.findById.mockResolvedValue({ id: 'prop-local-1', agent_id: 'user-andres', source: 'kiteprop' })
+
+    await makeBuyerUc().execute({ orgId: 'org_mg', mode: 'manual' })
+    expect(mockLeadRepo.save.mock.calls[0][0].assigned_to).toBe('admin-1')
+  })
+
+  it('captación cargada a mano en VendéPro: va a su agente aunque no esté en la planilla', async () => {
+    mockIntegrationRepo.findByOrgAndProvider.mockResolvedValue(withSheet({}))
+    mockPropertyRepo.findByNormalizedAddress.mockResolvedValue({ id: 'prop-captada', agent_id: 'user-andres', source: 'manual' })
+
+    await makeBuyerUc().execute({ orgId: 'org_mg', mode: 'manual' })
+    expect(mockLeadRepo.save.mock.calls[0][0].assigned_to).toBe('user-andres')
+  })
+
+  it('responsable que ya no es usuario activo: no se le asigna', async () => {
+    mockIntegrationRepo.findByOrgAndProvider.mockResolvedValue(withSheet({ '501': 'user-borrado' }))
+
+    await makeBuyerUc().execute({ orgId: 'org_mg', mode: 'manual' })
+    expect(mockLeadRepo.save.mock.calls[0][0].assigned_to).toBe('admin-1')
+  })
+
+  it('la persona ya tiene un lead abierto con otro agente: queda con quien la atiende', async () => {
+    mockLinkRepo.findContactId.mockResolvedValue('contact-1')
+    mockContactRepo.findById.mockResolvedValue(Contact.create({
+      id: 'contact-1', org_id: 'org_mg', full_name: 'Persona 1', phone: null, email: 'p1@mail.com',
+      contact_type: 'otro', neighborhood: null, notes: null, source: 'zonaprop', agent_id: 'user-andres',
+    }))
+    mockLeadRepo.findOpenBuyerByContact.mockResolvedValue({ id: 'lead-open', assigned_to: 'user-andres', stage: 'contactado' })
+
+    await makeBuyerUc().execute({ orgId: 'org_mg', mode: 'manual' })
+
+    expect(mockLeadRepo.save).not.toHaveBeenCalled()                       // el lead no cambia de dueño
+    expect(mockContactRepo.save.mock.calls[0][0].agent_id).toBe('user-andres') // ni el contacto
+    expect(mockLeadPropertyRepo.save).toHaveBeenCalledWith(expect.objectContaining({ lead_id: 'lead-open' })) // pero suma la propiedad
+  })
+
+  it('re-procesar: sólo mueve al responsable los leads que siguen en "nuevo"', async () => {
+    mockLinkRepo.findContactId.mockResolvedValue('contact-1')
+    const lead = (stage: string) => ({ id: 'lead-open', assigned_to: 'user-andres', stage, update: vi.fn() })
+
+    const enGestion = lead('contactado')
+    mockLeadRepo.findOpenBuyerByContact.mockResolvedValue(enGestion)
+    await makeBuyerUc().execute({ orgId: 'org_mg', mode: 'enrich' })
+    expect(enGestion.update).not.toHaveBeenCalled()
+
+    const nuevo = lead('nuevo')
+    mockLeadRepo.findOpenBuyerByContact.mockResolvedValue(nuevo)
+    await makeBuyerUc().execute({ orgId: 'org_mg', mode: 'enrich' })
+    expect(nuevo.update).toHaveBeenCalledWith({ assigned_to: 'user-rocio' })
+  })
+})
