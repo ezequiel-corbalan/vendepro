@@ -4,7 +4,7 @@
 Real estate CRM for managing the full commercial pipeline: leads → contacts → appraisals → listings → reservations → sales. Built for Marcela Genta Operaciones Inmobiliarias (Buenos Aires) with multi-tenant architecture for future white-label.
 
 ## Stack
-- Next.js 15 (App Router) + TypeScript + Tailwind CSS
+- Next.js 16 (App Router) + TypeScript + Tailwind CSS
 - Cloudflare Workers + D1 (SQLite) + R2 (storage)
 - @opennextjs/cloudflare for deployment
 - Claude API (Haiku) for screenshot/PDF extraction
