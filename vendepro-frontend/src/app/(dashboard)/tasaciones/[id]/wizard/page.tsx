@@ -30,6 +30,10 @@ export default function EditarWizardPage() {
           property_id: a.property_id ?? null,
           lead_id: a.lead_id ?? null,
           step: a.template_id ? 2 : 1,
+          operation_type: a.operation_type === 'alquiler' ? 'alquiler' : 'venta',
+          currency: a.currency === 'ARS' ? 'ARS' : 'USD',
+          rental: (a.rental as any) ?? {},
+          contact_name: a.contact_name ?? null,
           property: {
             address: a.property_address ?? '',
             neighborhood: a.neighborhood ?? undefined,
@@ -64,6 +68,18 @@ export default function EditarWizardPage() {
             closing_price_usd: c.closing_price_usd ?? null,
             closed_at: c.closed_at ?? null,
             source_sold_property_id: c.source_sold_property_id ?? null,
+            // Alquiler (en venta estos campos no vienen cargados).
+            ...(a.operation_type === 'alquiler'
+              ? {
+                  currency: c.currency ?? 'ARS',
+                  expenses: c.expenses ?? null,
+                  rooms: c.rooms ?? null,
+                  bathrooms: c.bathrooms ?? null,
+                  parking: c.parking ?? null,
+                  details: c.details ?? null,
+                  image_url: c.image_url ?? null,
+                }
+              : {}),
           })),
           blockOverrides: (a.block_overrides_json as any) ?? {},
         })

@@ -33,6 +33,8 @@ interface Props {
   comparables: WizardState['comparables']
   customBlocks: WizardState['customBlocks']
   blockOverrides: BlockOverrides
+  /** Sólo en alquiler: sin esto la vista previa es la de venta, igual que siempre. */
+  rentalCtx?: Pick<AppraisalContext, 'operation_type' | 'currency' | 'rental' | 'contact_name'>
 }
 
 /** Build an AppraisalContext preview from the wizard data. */
@@ -74,7 +76,7 @@ function buildCtx(
   }
 }
 
-export function StepReview({ templateId, property, details, comparables, customBlocks, blockOverrides }: Props) {
+export function StepReview({ templateId, property, details, comparables, customBlocks, blockOverrides, rentalCtx }: Props) {
   const [snapshot, setSnapshot] = useState<TemplateBlock[] | null>(null)
   const [variables, setVariables] = useState<Array<{ key: string; value: string; value_type: string }> | null>(null)
   const [loading, setLoading] = useState(false)
@@ -130,7 +132,7 @@ export function StepReview({ templateId, property, details, comparables, customB
     return out
   }, [snapshot, variables])
 
-  const ctx = buildCtx(property, details, comparables)
+  const ctx: AppraisalContext = { ...buildCtx(property, details, comparables), ...(rentalCtx ?? {}) }
 
   return (
     <div className="space-y-6">

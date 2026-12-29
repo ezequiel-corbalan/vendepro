@@ -15,6 +15,7 @@ import { Card } from '@/components/ui/Card'
 import { WidgetHeader } from '@/components/ui/WidgetHeader'
 import { Button } from '@/components/ui/Button'
 import { Text } from '@/components/ui/Typography'
+import { WhatsAppButton } from '@/components/ui/ContactButtons'
 const STATUS_ACTIONS: Array<{ status: keyof typeof LEAD_PROPERTY_STATUSES; label: string; icon: any }> = [
   { status: 'visita_agendada', label: 'Visita agendada', icon: CalendarPlus },
   { status: 'visitada', label: 'Visitada', icon: Eye },
@@ -32,7 +33,12 @@ function formatPrice(price: number | null, currency: string | null): string | nu
  * estado de cada relación, acciones rápidas de status, generación de ficha de
  * visita y vinculación de nuevas propiedades del stock local.
  */
-export function LeadPropertiesSection({ leadId }: { leadId: string }) {
+export function LeadPropertiesSection({ leadId, leadName, leadPhone }: {
+  leadId: string
+  /** Nombre y teléfono del lead: habilitan el WhatsApp "por esta propiedad" en cada fila. */
+  leadName?: string | null
+  leadPhone?: string | null
+}) {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [items, setItems] = useState<LeadPropertyItem[]>([])
@@ -267,6 +273,14 @@ export function LeadPropertiesSection({ leadId }: { leadId: string }) {
                     <ClipboardList className="w-3 h-3" />
                     {copiedId === item.id ? 'Link copiado' : 'Ficha de visita'}
                   </Button>
+                  {leadPhone && (
+                    // Escribirle por ESTA propiedad: el mensaje sale con su dirección y el link del aviso.
+                    <WhatsAppButton
+                      phone={leadPhone}
+                      templateContext={{ name: leadName, address: item.property_address, link: item.property_listing_url }}
+                      className="px-3 py-1.5 text-xs"
+                    />
+                  )}
                   <Button variant="ghost" size="sm"
                     onClick={() => unlink(item.id)}
                     disabled={busy}

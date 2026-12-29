@@ -1,15 +1,21 @@
 'use client'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Plus } from 'lucide-react'
+import { withoutReplacedSystem } from '../express/TemplateSelect'
 import { listTemplates } from '../../shared/api'
 import { OptionCard } from '@/components/ui/OptionCard'
 import { Alert } from '@/components/ui/Alert'
 import { Button } from '@/components/ui/Button'
 import { Text } from '@/components/ui/Typography'
+import { SegmentedControl } from '@/components/ui/SegmentedControl'
+import type { AppraisalOperationType } from '../../renderer/types'
 
 interface Props {
   selectedId: string | null
   onSelect: (id: string | null) => void
+  operation: AppraisalOperationType
+  /** Sin esto la operación no se puede cambiar (tasación ya creada). */
+  onSetOperation?: (op: AppraisalOperationType) => void
 }
 
 /** Grilla de la selección de plantilla. Las tres columnas y el gap son los
@@ -17,24 +23,45 @@ interface Props {
  *  cargar. */
 const GRID = 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4'
 
-export function StepTemplate({ selectedId, onSelect }: Props) {
+export function StepTemplate({ selectedId, onSelect, operation, onSetOperation }: Props) {
   const [templates, setTemplates] = useState<any[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
 
+  // Al elegir Alquiler se marca sola la plantilla de la organización (o la de
+  // sistema). Se puede cambiar; si se vuelve a este paso no se toca lo elegido.
+  const autoPick = useRef(false)
+
   const load = () => {
     setLoading(true)
     setError(null)
-    listTemplates({ active: true })
-      .then(setTemplates)
+    listTemplates({ active: true, operation_type: operation })
+      .then((raw) => {
+        const list = withoutReplacedSystem(raw)
+        setTemplates(list)
+        if (autoPick.current && operation === 'alquiler' && list.length > 0) {
+          onSelect((list.find((t) => !t.is_system) ?? list[0]).id)
+        }
+        autoPick.current = false
+      })
       .catch(() => setError('No se pudieron cargar las plantillas'))
       .finally(() => setLoading(false))
   }
 
-  useEffect(() => { load() }, [])
+  useEffect(() => { load() }, [operation]) // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <div className="space-y-4">
+      {onSetOperation && (
+        <div className="space-y-1.5">
+          <Text size="sm" weight="medium" className="block">¿Qué vas a tasar?</Text>
+          <SegmentedControl
+            options={[{ value: 'venta', label: 'Venta' }, { value: 'alquiler', label: 'Alquiler' }]}
+            value={operation}
+            onChange={(v) => { autoPick.current = v !== operation; onSetOperation(v as AppraisalOperationType) }}
+          />
+        </div>
+      )}
       <Text size="sm" tone="muted" className="block">
         Elegí una plantilla para pre-cargar los bloques de la tasación, o empezá de cero.
       </Text>

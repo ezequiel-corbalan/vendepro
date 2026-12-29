@@ -48,6 +48,8 @@ export interface Property {
   lead_id?: string | null
   public_slug: string
   cover_photo: string | null
+  /** Link del aviso (portal o web propia). */
+  listing_url?: string | null
   agent_id: string
   status: PropertyStatus
   stage?: string
@@ -260,6 +262,9 @@ export interface Lead {
   contact_id?: string | null
   /** 'vendedor' (captación, default) | 'comprador' */
   pipeline?: 'vendedor' | 'comprador'
+  /** Comprador: última propiedad por la que consultó (para el mensaje de WhatsApp). */
+  interest_property_address?: string | null
+  interest_property_link?: string | null
 }
 
 // Propiedad de interés de un lead comprador (tabla lead_properties + JOIN properties)
@@ -278,6 +283,7 @@ export interface LeadPropertyItem {
   property_asking_price: number | null
   property_currency: string | null
   property_source: string
+  property_listing_url?: string | null
 }
 
 // Lead interesado en una propiedad (tabla lead_properties + JOIN leads)

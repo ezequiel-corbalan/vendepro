@@ -1,6 +1,6 @@
 # 🗺️ Mapa de Contenidos — VendéPro KB
 
-CRM inmobiliario multi-tenant para **Marcela Genta Operaciones Inmobiliarias**, con arquitectura hexagonal sobre Cloudflare Workers + D1 + R2 y frontend Next.js 15 en Cloudflare Pages.
+CRM inmobiliario multi-tenant para **Marcela Genta Operaciones Inmobiliarias**, con arquitectura hexagonal sobre Cloudflare Workers + D1 + R2 y frontend Next.js 16 en Cloudflare Pages.
 
 > Esta KB se generó scaneando los proyectos `vendepro-backend`, `vendepro-frontend` y `vendepro-landing` (mayo 2026). Sirve como referencia para entender el sistema y hacer features nuevas.
 
@@ -33,7 +33,7 @@ Cada dominio agrupa entidades + tablas + use cases + endpoints + páginas:
 - [[Dominio-Reportes]] · [[Dominio-Reservas]]
 - [[Dominio-Calendario]] · [[Dominio-Actividades]]
 - [[Dominio-Landings]] · [[Dominio-Marketing]]
-- [[Dominio-Objetivos]] · [[Dominio-Notificaciones]]
+- [[Dominio-Objetivos]] · [[Dominio-Notificaciones]] · [[Dominio-Inbox]]
 - [[Dominio-Usuarios-Org]]
 - [[Estados]] — máquinas de estado de lead/property/reservation + sync
 
@@ -41,7 +41,7 @@ Cada dominio agrupa entidades + tablas + use cases + endpoints + páginas:
 
 - [[DB-overview]] — 51 tablas agrupadas por dominio + migrations
 
-## 🎨 Frontend (Next.js 15)
+## 🎨 Frontend (Next.js 16)
 
 - [[Frontend-overview]] — App Router, Cloudflare Pages
 - [[Frontend-rutas]] — mapa completo de rutas

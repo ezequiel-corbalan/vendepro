@@ -30,6 +30,14 @@ export interface ComparableData {
   closing_price_usd?: number | null
   closed_at?: string | null
   source_sold_property_id?: string | null
+  // Avisos de alquiler (el formulario de venta no los usa)
+  currency?: 'USD' | 'ARS'
+  expenses?: number | null
+  rooms?: number | null
+  bathrooms?: number | null
+  parking?: number | null
+  details?: string | null
+  image_url?: string | null
 }
 
 interface Props {

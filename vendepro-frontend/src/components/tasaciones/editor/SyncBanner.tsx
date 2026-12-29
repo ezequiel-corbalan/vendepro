@@ -11,6 +11,15 @@ interface Props {
   onSynced: () => void
 }
 
+/**
+ * Las plantillas creadas por migración guardan la fecha como "2026-12-15 16:16:15"
+ * (UTC sin decirlo). Sin la Z el navegador la lee como hora local, 3 horas más
+ * tarde, y avisaría de una actualización que no existe.
+ */
+export function dbTime(value: string): number {
+  return new Date(value.includes('T') ? value : `${value.replace(' ', 'T')}Z`).getTime()
+}
+
 export function SyncBanner({ appraisalId, templateId, templateSyncedAt, onSynced }: Props) {
   const [templateUpdatedAt, setTemplateUpdatedAt] = useState<string | null>(null)
   const [templateName, setTemplateName] = useState<string>('')
@@ -23,7 +32,7 @@ export function SyncBanner({ appraisalId, templateId, templateSyncedAt, onSynced
     }).catch(() => {})
   }, [templateId])
 
-  const needsSync = templateUpdatedAt && templateSyncedAt && new Date(templateUpdatedAt).getTime() > new Date(templateSyncedAt).getTime()
+  const needsSync = templateUpdatedAt && templateSyncedAt && dbTime(templateUpdatedAt) > dbTime(templateSyncedAt)
   if (!needsSync) return null
 
   const handleSync = async () => {

@@ -3,6 +3,7 @@ import { notFound } from 'next/navigation'
 import PublicAppraisalShell from '@/components/tasaciones/legacy/PublicAppraisalShell'
 import { TemplateRenderer } from '@/components/tasaciones/renderer/TemplateRenderer'
 import type { AppraisalContext, TemplateBlock, BlockOverrides, ResolvedVars } from '@/components/tasaciones/renderer/types'
+import { usesSaleReport } from '@/lib/sale-report'
 import GtmScript from '@/components/marketing/GtmScript'
 import '@/components/tasaciones/renderer/print.css'
 
@@ -15,8 +16,9 @@ function parseJson<T>(v: unknown): T | null {
   return null
 }
 
-function buildAppraisalContext(data: any): AppraisalContext {
+function buildAppraisalContext(data: any, showAgent: boolean): AppraisalContext {
   const a = data.appraisal
+  const isRental = a.operation_type === 'alquiler'
 
   // NOTE: The backend /public/appraisal/:slug endpoint currently returns a
   // flat appraisal row without a full JOIN to users (agent) or the full
@@ -51,7 +53,21 @@ function buildAppraisalContext(data: any): AppraisalContext {
       usd_per_m2: a.usd_per_m2 ?? null,
     },
     comparables: a.comparables ?? [],
-    agent: data.agent ?? null,
+    operation_type: isRental ? 'alquiler' : 'venta',
+    currency: a.currency === 'ARS' ? 'ARS' : 'USD',
+    rental: isRental ? (a.rental ?? null) : null,
+    contact_name: a.contact_name ?? null,
+    created_at: a.created_at ?? null,
+    // El asesor entra al informe de alquiler y al de venta para imprimir. En las
+    // ventas anteriores se deja como estaba (sin asesor) para que no cambien.
+    agent: showAgent && data.agent?.name
+      ? {
+          name: data.agent.name,
+          phone: data.agent.phone ?? null,
+          email: data.agent.email ?? null,
+          avatar_url: data.agent.photo_url ?? null,
+        }
+      : null,
     org: data.org ?? data.branding ?? null,
   }
 }
@@ -66,7 +82,7 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
     if (!appraisal) return { title: 'Informe de tasación', robots: { index: false } }
     const org = data.org || data.branding || { name: 'Inmobiliaria' }
     return {
-      title: `Tasación — ${appraisal.property_address}`,
+      title: `${appraisal.operation_type === 'alquiler' ? 'Tasación de alquiler' : 'Tasación'} — ${appraisal.property_address}`,
       description: `Informe de tasación profesional para ${appraisal.property_address}. Preparado por ${org.name}.`,
       robots: { index: false, follow: false },
     }
@@ -104,7 +120,7 @@ export default async function PublicTasacionPage({
 
   if (hasTemplate) {
     const overrides = parseJson<BlockOverrides>(data.appraisal.block_overrides_json) ?? {}
-    const appraisal = buildAppraisalContext(data)
+    const appraisal = buildAppraisalContext(data, data.appraisal.operation_type === 'alquiler' || usesSaleReport(snapshot))
     const resolvedVars = (data.resolved_vars as ResolvedVars | undefined) ?? {}
     return (
       <>

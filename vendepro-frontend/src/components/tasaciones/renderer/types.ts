@@ -8,6 +8,8 @@ export const APPRAISAL_BLOCK_TYPES = [
   'cover', 'proposal_commercial', 'services_grid', 'market_stats', 'funnel_chart',
   'methodology', 'notary_charts', 'property_data', 'swot', 'zone_map',
   'comparables_list', 'price_projection', 'work_conditions',
+  // Alquiler
+  'rental_value', 'rental_strategy', 'rental_metrics', 'rental_conditions', 'numbered_steps',
   'video_gallery', 'extra_media', 'cta_whatsapp', 'agent_contact_card',
   // Bloques libres (editor WYSIWYG por tasación)
   'heading', 'rich_text', 'image', 'gallery', 'divider', 'callout', 'button_link',
@@ -36,6 +38,7 @@ export const INLINE_STRUCTURED_TYPES = new Set<AppraisalBlockType>([
 
 export const PAGE_BREAK_BEFORE = new Set<AppraisalBlockType>([
   'proposal_commercial', 'property_data', 'comparables_list', 'price_projection', 'work_conditions',
+  'rental_value', 'rental_strategy', 'rental_metrics', 'rental_conditions', 'numbered_steps',
 ])
 
 export interface TemplateBlock {
@@ -74,6 +77,54 @@ export interface AppraisalComparable {
   /** Solo aplica a kind='venta' — id de sold_properties si vino de autorrelleno. */
   source_sold_property_id: string | null
   sort_order: number
+  // ── Desde la migración 066 (opcionales: filas viejas no los traen) ──
+  /** Moneda del `price`. Sin dato: 'USD'. */
+  currency?: 'USD' | 'ARS'
+  expenses?: number | null
+  rooms?: number | null
+  bathrooms?: number | null
+  parking?: number | null
+  details?: string | null
+  image_url?: string | null
+  checked_at?: string | null
+}
+
+export type AppraisalOperationType = 'venta' | 'alquiler'
+export type AppraisalCurrency = 'USD' | 'ARS'
+
+/** Espejo de `AppraisalRentalData` del backend (appraisal-rental-data.ts). */
+export interface AppraisalRentalData {
+  unit?: string
+  rooms?: number
+  bathrooms?: number
+  floor?: string
+  orientation?: string
+  age_years?: number
+  parking?: string
+  amenities?: string[]
+  pets?: string
+  expenses?: number
+  services_monthly?: number
+  taxes_monthly?: number
+  min_price?: number
+  show_min_price?: boolean
+  trial_days?: number
+  review_day?: number
+  publication_date?: string
+  why_points?: Array<{ title: string; body: string }>
+  comparables_reading?: string
+  comparables_source?: string
+  adjustment_index?: string
+  adjustment_frequency?: string
+  term_months?: number
+  deposit?: string
+  administration?: string
+  fee_pct?: number
+  show_fee_amount?: boolean
+  pre_publication_tasks?: string[]
+  appraisal_date?: string
+  validity_days?: number
+  surface_weights?: { covered: number; semi: number; uncovered: number }
 }
 
 export interface AppraisalContext {
@@ -99,6 +150,16 @@ export interface AppraisalContext {
     usd_per_m2: number | null
   } | null
   comparables: AppraisalComparable[]
+  // ── Alquiler (opcionales: en venta no vienen y todo sigue igual) ──
+  /** Sin dato: 'venta'. */
+  operation_type?: AppraisalOperationType
+  /** Sin dato: 'USD'. */
+  currency?: AppraisalCurrency
+  rental?: AppraisalRentalData | null
+  /** "Preparada para". */
+  contact_name?: string | null
+  /** Fecha de creación (ISO), para la portada si no hay fecha de tasación. */
+  created_at?: string | null
   agent: {
     name: string
     phone: string | null

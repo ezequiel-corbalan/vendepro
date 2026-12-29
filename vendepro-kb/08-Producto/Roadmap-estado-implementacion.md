@@ -9,7 +9,7 @@
 |---|---|---|
 | 00a · CRM operacional | 🟢 | Leads, contactos, calendario, actividades, tags, objetivos en producción. Notificaciones y detalle de prefactibilidad rotos. |
 | 00b · Meta CAPI + GA4 (Stape) | 🟡 | Enviando eventos en producción; custom_data pobre, retry muerto, UTM incompleta, bug org/agente. |
-| 00c · Tasaciones + cierres manuales | 🟢 | Sistema completo con PDF; faltan pulidos (agente en página pública, thumbnails, lightbox). |
+| 00c · Tasaciones + cierres manuales | 🟢 | Sistema completo con PDF; faltan pulidos (agente en página pública, thumbnails, lightbox). **Alquiler** implementado en rama (dic-2026), falta merge + migraciones 066-067. |
 | 01 · Dashboard atribución + creativos | 🟡 | Campañas Meta live con CPL y match a leads; creativos y tablas `ad_*` no existen. |
 | 02 · UTM multi-touch | 🟠 | Solo `landing_events` + cookie visitor; sin `lead_touches`, la UTM se pierde al crear el lead. |
 | 03 · Reportes mensuales por mail | 🔴 | Nada. El stack de PDF (tasaciones) y el template de email son reusables. |
@@ -19,7 +19,7 @@
 | 07 · Landings por agente | 🟢 | Perfil + landing `/a/<org>/<agente>` con binding vivo en producción; propiedades activas, testimonios y descargables quedan fuera del MVP. |
 | 08 · Landings por propiedad | 🔴 | El kind `property` es solo un estilo; `landings` no tiene `property_id`, sin UTM builder ni QR. |
 | 09 · Automatizaciones de email | 🟡 | Motor v2 en producción; barrido cron time-based + los 9 triggers con emisor + las 9 acciones con executor, todo el 10-sep (falta deploy). Queda el open/click tracking. |
-| 10 · Agente conversacional IA | 🔴 | Cero código de WhatsApp/IG/Messenger, sin tablas conversations/messages. |
+| 10 · Agente conversacional IA | 🟡 | Bandeja propia de WhatsApp (WAHA) + Instagram (Meta) con delegación, avisos y permisos; el bot sigue en n8n. Primera parte en main (#152); la segunda en rama al día con main (24-dic), sin PR. Faltan migraciones 059-060 + deploy. Urgente: se perdió el acceso a Onetalk (EMBLUE). |
 | 11 · Asistente IA interno | 🟠 | IA de extracción/generación 🟢, pero no hay chat, ni `ai_conversations`, ni function calling. |
 | 12 · Marketplace de servicios | 🔴 | Nada. |
 | 13 · Academia | 🔴 | Nada. |
@@ -37,15 +37,23 @@ Todo el núcleo está en producción con backend + UI:
 
 - **Leads**: 6 use cases (`core/src/application/use-cases/leads/`), etapas (`LEAD_STAGES` 10 etapas + `TAG_PIPELINES` en `core/src/shared/crm-config.ts`), historial en `stage_history`, pipelines separados vendedor/comprador (`leads.pipeline`, migración 039).
 - **Cierre de leads 🟢 (03-sep-2026)**: los cerrados salen del pipeline también en la vista Lista (antes solo del kanban), con toggle "Cerrados (N)". `perdido` se muestra como **"No captado"** y `finalizado` como **"Vendido"** — labels, las claves no cambian (ver [[Estados]] §1). Cerrar un no captado abre `MarkNotCapturedModal` (motivo + cuándo recontactar → `next_step_date`) y dispara la automatización `recontacto_no_captado`, que agenda tareas a 30 y 120 días (migración **050**, activa por org). Pendiente operativo: aplicar la migración 050 y deployar el frontend.
+- **Delegar leads 🟡 (22-sep-2026, falta deploy)**: `POST /leads/assign` + botón "Delegar" en la ficha del lead. Hasta ahora sólo se podía elegir agente **al crear** el lead: reasignar desde la UI era imposible. Avisa al agente por campana (`kind='lead_assigned'`) y por email (si hay remitente y `RESEND_API_KEY`), deja constancia como actividad en el lead y emite el trigger `lead.assigned`, que estaba en el catálogo sin emisor. Sin migración; deployar **api-crm**. Detalle en [[Dominio-Leads]].
+- **Portal del propietario ampliado 🟡 (15-oct-2026, falta migración 064 + deploy)**: el link `/d/<token>` pasa a ser el portal de la propiedad — reserva con cuenta regresiva (aceptación, boleto, escritura, entrega), autorización de venta y reportes publicados — y el escáner suma recorte semiautomático (bordes detectados + esquinas ajustables + enderezado). La reserva se carga en la ficha (`ReservationCard`, primera pantalla de `reservations`). Deploy: migración 064 → api-transactions y api-public por CI. Detalle en [[Dominio-Propiedades]] y [[Dominio-Reservas]].
+- **Motor propio de documentación 🟡 (15-oct-2026, sin migración)**: el portal ya no depende de n8n. Cada inmobiliaria conecta su **Google Drive** en Integraciones y VendéPro clasifica con Gemini y guarda ahí (una carpeta por propiedad); n8n queda como opción avanzada. Falta en Google Cloud: habilitar Drive API + scope `drive.file`; secrets `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET` en GitHub (ahora los sincroniza CI a api-crm y api-public) y `GEMINI_API_KEY` también a api-public. Detalle en [[Dominio-Propiedades]].
+- **Portal de documentación del propietario 🟢 (PR #151, 15-oct-2026)**: link `/d/<token>` por propiedad para que el dueño suba los papeles; `api-public` los reenvía al workflow de n8n que ya los guarda en Drive y los clasifica con IA, y VendéPro registra lo recibido y tilda el checklist de la ficha. Reemplaza la página abierta de n8n (cualquiera podía subir a cualquier dirección). Falta: aplicar la migración **061**, deployar **api-properties** y **api-public**, y cargar la integración `docs_n8n` de la org en Configuración → Integraciones. Fase 2 (que lo que entra por mail también llegue a VendéPro) **reemplazada** por el barrido de Drive, que no toca n8n. Detalle en [[Dominio-Propiedades]].
+- **Checklist de documentación desde Drive 🟠 (15-oct-2026, backend hecho; falta migración 063 + deploy + cuenta de servicio + frontend)**: barrido nocturno de la unidad compartida de documentación (api-properties, cuenta de servicio de sólo lectura + Gemini) que vincula cada carpeta con su propiedad, registra los documentos y tilda el checklist; completa la fecha de la autorización si está vacía. Arranca en modo sólo lectura por org. Plan en `doc/documentacion-drive-plan.md`; detalle en [[Dominio-Propiedades]].
 - **Contactos, calendario, actividades, tags, objetivos, visit forms**: en producción (`api-crm`, `api-properties`, `api-admin`).
 - **Google Calendar** 🟢: espejo unidireccional VendéPro→Google + lectura solo-visualización (`use-cases/integrations/`, `api-crm/src/index.ts:725-900`). Pendiente operativo: secrets `GOOGLE_CLIENT_ID/SECRET` y publicar el consent screen.
+- **Lead comprador al responsable de la propiedad 🟡 (24-dic-2026, falta deploy)**: la consulta de portal entra asignada a quien se encarga de la propiedad consultada, según la planilla de responsables que el admin carga en `configuracion/conexiones` (pegar celdas o subir Excel/CSV) o el agente de la ficha de la propiedad. Lead abierto con otro agente no se mueve; la carga reacomoda sólo los que siguen en `nuevo`. Sin migración; deployar **api-crm** + frontend. Detalle en [[Dominio-Leads]].
+- **WhatsApp con mensaje editable + link del aviso 🟡 (24-dic-2026, falta migración 069 + deploy)**: el botón de WhatsApp abre un cuadro para elegir un mensaje predeterminado, editarlo y abrir WhatsApp Web con el texto. Variable nueva `{{link}}` = `properties.listing_url` (se carga en la ficha de la propiedad). El lead comprador se contacta por la propiedad que consultó. Deployar **api-crm**, **api-properties** y frontend. Detalle en [[Dominio-Leads]].
 - **KiteProp** 🟢: sync manual + cron `*/15` + backfill + enrich + mapeo de agentes + UI (`configuracion/conexiones`). Habla MCP JSON-RPC (`infrastructure/src/services/kiteprop-mcp-client.ts`).
 
 **Bugs encontrados en el análisis** (deuda del CRM base):
-1. 🐛 **NotificationBell nunca muestra nada** — `vendepro-frontend/src/components/layout/NotificationBell.tsx:24` llama `apiFetch('crm', '/notifications')` pero el endpoint vive en **api-admin** (`api-admin/src/index.ts:251`), y además espera `{notifications}` cuando el backend devuelve un array plano. Doble desalineación, `.catch` silencioso → campana siempre vacía.
+1. ✅ **NotificationBell nunca muestra nada** — llamaba a `apiFetch('crm', '/notifications')` cuando el endpoint vive en **api-admin**, y esperaba `{notifications}` cuando el backend devuelve un array plano. **Corregido el 22-sep-2026** junto con la delegación de leads (que es la que llena la campana); mapea `kind` → urgencia y muestra sólo las no leídas.
 2. 🐛 **Detalle de prefactibilidad → 404** — `prefactibilidades/page.tsx:77` linkea a `/prefactibilidades/${id}` pero no existe `[id]/page.tsx` (el backend sí tiene `GET /prefactibilidades/:id`).
 3. ~~🐛 **Endpoints IA fantasma**~~ — **resuelto 2026-09-08**: `/extract-kiteprop` ahora existe en api-ai (PDF de KiteProp por Gemini nativo) y el screenshot de competencia reusa `/extract-comparable`; además hay `/extract-comparable-url` para pegar el link del aviso (con lista blanca de portales y degradación explícita a captura cuando el anti-bot bloquea).
 4. 🐛 **Actividades salta la capa de aplicación** — `api-crm:1025-1062` va directo a `D1ActivityRepository` sin use cases (funciona, pero rompe el patrón hexagonal).
+5. 🟡 **Permisos por rol sólo en la pantalla** — un agente podía leer/editar leads, contactos y eventos ajenos pidiéndolos por id. **Corregido el 15-oct-2026** en api-crm, api-properties y api-analytics (rama `claude/permisos-por-rol-crm`, falta merge + deploy de esos tres workers y el frontend). De paso: las rutas de comparables de tasaciones no chequeaban la organización. Ver [[Dominio-Usuarios-Org]].
 
 ### 00b — Meta CAPI + GA4 server-side (Stape) 🟡
 
@@ -55,6 +63,7 @@ Todo el núcleo está en producción con backend + UI:
 - 8 hooks vivos: lead_created, stage del lead, appraisal_created, reservation_created/stage, visit_form, ficha pública, landing lead/pageview.
 - Config **por agente** desde la migración 040 (la PK de `meta_integration` pasó de `org_id` a `agent_id`).
 - UI completa en `configuracion/marketing/page.tsx` (tabs config/mappings/log/email).
+- Eventos de lead con el formato de la **API de conversiones para CRM** (`event_source`, `lead_event_source`, `user_data.lead_id`) y Graph API unificada en `v24.0` — 2026-10-19. Webhook `leadgen` de Lead Ads implementado el mismo día (migración 065): los formularios de Meta entran solos al CRM con su ID. Falta migración + deploy + configurar la app de Meta. Ver [[Dominio-Leads]].
 
 **La deuda que el roadmap llama "requiere pulir"** (confirmada en código):
 1. `custom_data` hardcodeado: `currency: 'USD'` fijo, sin `content_type/content_ids` ni datos de propiedad (`send-marketing-event.ts:173-180`).
@@ -68,11 +77,20 @@ Todo el núcleo está en producción con backend + UI:
 ### 00c — Tasaciones + landings públicas + carga manual de cierres 🟢
 
 - **Tasaciones**: sistema completo — 17 tipos de bloque de template + 7 libres (24 renderizables, Zod en `appraisal-block-schemas.ts`), 4 templates de sistema seedeados, wizard 6 pasos, editor WYSIWYG con autosave, página pública `/t/[slug]`, **PDF en producción** (`generate-appraisal-pdf.ts`: cache por SHA-256, cuota 50/mes, R2 TTL 30 días, `CfBrowserRenderingService` con binding `BROWSER`).
+- **Tasaciones de alquiler** 🟡 (17-dic-2026, rama sin mergear): wizard con autocompletado, avisos en lote, textos automáticos, informe web y PDF de 10 páginas. Detalle en [[Dominio-Tasaciones]]. Para publicarlo:
+  1. **Mergear primero la migración 066 sola** (rama `claude/tasaciones-alquiler-migracion-066`) y confirmar que corrió. La 067 va con el código: el asistente anterior lista todas las plantillas activas y la mostraría sin saber dibujar sus bloques. Las APIs y la migración salen en paralelo con el mismo push, y el código nuevo escribe columnas de la 066: sin ellas falla guardar cualquier tasación, también de venta.
+  2. Mergear el código (despliega las APIs y el frontend).
+  3. Cada inmobiliaria carga su plantilla: textos, honorarios, métricas y logos.
+  - Sin probar: la lectura de avisos de alquiler con una clave real de Gemini.
+  - Comprobado: 7 plantillas de venta × web/PDF × completas/incompletas dan el mismo HTML que `main`.
 - **Lo "pendiente" del roadmap, localizado**:
   1. `data.agent` llega `null` en la página pública — `GetPublicAppraisalUseCase` no hace JOIN a `users` (NOTE explícito en `src/app/t/[slug]/page.tsx:20-30`); `agent_contact_card` y `cover` degradan a vacío.
   2. `appraisal_templates.preview_image_url` se lee pero **no hay UI para setearlo** (`TemplateEditor.tsx` sin el campo) → templates sin thumbnail.
   3. Sin lightbox/zoom en `GalleryBlock` / `ExtraMediaBlock`.
   4. `zone_map` es una imagen subida a mano, no un mapa real.
+- **Carga exprés** 🟡 (17-dic-2026, misma rama): una pantalla para venta y alquiler, sugerencias de vendidas propias, links en lote y FODA con IA. Sin migración propia. Publicar api-properties y api-ai junto con el frontend. Sin probar con una clave real de Gemini. Detalle en [[Dominio-Tasaciones]].
+- **Informe de venta para imprimir** 🟡 (17-dic-2026, misma rama): 2 plantillas (Completa y Directa; las anteriores de venta quedan ocultas), migración 068, que va **junto con el código**. Diseño pendiente de revisión. Comprobado: las plantillas anteriores de venta y alquiler dan el mismo HTML. Detalle en [[Dominio-Tasaciones]].
+- **Extensión de Chrome para leer avisos** 🟡 (21-dic-2026, misma rama): `vendepro-extension/`, instalación manual; sin migración; requiere deploy de api-ai y del frontend. Falta publicarla en la Chrome Web Store. Detalle en [[Dominio-Tasaciones]].
 - **Cierres manuales** 🟢: `sold_properties` (migración 018) con CRUD completo, UI en `/tasaciones/vendidas` (form completo + fotos + agente propio/colega externo), picker para comparables `kind='venta'`. Ojo: no está en el sidebar (se entra por `/tasaciones`); `/vendidas` del sidebar es otra cosa (propiedades CRM en etapa vendida).
 - **Reportes por propiedad + `/r/` público** 🟢: métricas por portal, contenido narrativo, fotos, devoluciones de visitas, competidores, navegación entre períodos. Con extracción IA de métricas desde screenshot. Sin PDF ni envío automático (eso es Feature 03).
 
@@ -159,7 +177,7 @@ El kind `property` es solo un **estilo**: `landings` no tiene `property_id` — 
 |---|---|
 | Bienvenida | 🟢 receta `lead_bienvenida`, trigger `lead.created`, se dispara de verdad |
 | Nurture por etapa | 🟢 `lead.stage_changed` se dispara |
-| Follow-up por inactividad | 🟡 **Implementado 10-sep-2026, falta deploy**: `SweepTimeBasedAutomationsUseCase` (core) + `D1AutomationSweepRepository` (queries de candidatos con filtro anti-re-disparo sobre `automation_runs`) + `sweepTimeBasedAutomations()` en la factory, enganchado al cron `*/15` de api-crm. Cubre los 3 triggers por tiempo (`lead.sin_contacto_24h`, `lead.sin_respuesta_7d`, `property.publicacion_vencida` — vencimiento = `auth_start_date` + `auth_duration_days`). Dedup doble: pre-filtro SQL por scope + `claim()` del motor; tope de 50 candidatos por automatización por tick. |
+| Follow-up por inactividad | 🟡 **Implementado 10-sep-2026, falta deploy**: `SweepTimeBasedAutomationsUseCase` (core) + `D1AutomationSweepRepository` (queries de candidatos con filtro anti-re-disparo sobre `automation_runs`) + `sweepTimeBasedAutomations()` en la factory, enganchado al cron `*/15` de api-crm. Cubre los 3 triggers por tiempo (`lead.sin_contacto_24h`, `lead.sin_respuesta_7d`, `property.publicacion_vencida` — vencimiento = `auth_start_date` + `auth_duration_days`). Dedup doble: pre-filtro SQL por scope + `claim()` del motor; tope de 50 candidatos por automatización por tick. **15-oct-2026 (falta migración 062 + deploy de api-crm)**: el aviso de autorización se renombró "Autorización por vencer", vuelve a avisar después de renovar (ocurrencia = fecha de vencimiento en el `dedupe_key`) y el mensaje usa `{{property.auth_expires_at}}`/`{{property.auth_days_left}}` en vez de "7 días" fijo. Próximo: barrido de Drive → checklist y vencimiento de informes (`doc/documentacion-drive-plan.md`). |
 
 **Emisores (10-sep-2026)** — los 9 triggers del catálogo ya tienen emisor:
 - **api-public** dispara `lead.created` en `/v1/leads` (por lead creado, no duplicado), `/public/leads` (legacy) y `/l/:slug/submit` (landings). Se dispara **sin drenar** (el worker no tiene `RESEND_API_KEY` y drenar sin executor marcaría los emails `skipped: not_implemented`); los jobs los ejecuta el cron `*/5` de api-crm, así que la bienvenida puede tardar hasta 5 min. Los leads que crea el **sync de KiteProp** siguen sin disparar (pendiente).
@@ -176,9 +194,20 @@ El kind `property` es solo un **estilo**: `landings` no tiene `property_id` — 
 
 **Provider**: el roadmap dice "Emblue ya está en stack" — **desactualizado**: Emblue es legacy muerto (cero código vivo); todo sale por **Resend** (campañas, automatizaciones, test, reset de password), con template base unificado. Campañas de email 🟢: wizard completo, segmentos dinámicos, cola con cron `*/5` + batches de 100 + 3 reintentos, suppressions, unsubscribe público HMAC, borrador con IA.
 
-### Feature 10 — Agente conversacional IA 🔴
+### Feature 10 — Agente conversacional IA 🟡
 
-Confirmado con grep exhaustivo: cero adapters/ports/webhooks de WhatsApp Business, Instagram o Messenger; sin tablas `conversations`/`messages`/`agent_actions`. Lo único con "whatsapp" es cosmético (links `wa.me`, bloque `cta_whatsapp`, acción genérica `http_post` documentada "para WhatsApp vía n8n").
+**Bandeja propia 🟡 (rama `claude/inbox-delegar-conversacion`, al día con main el 24-dic-2026)** — reemplazo de Onetalk. Detalle en [[Dominio-Inbox]].
+- Ingesta de WhatsApp por WAHA (webhook nativo, un WAHA compartido con una sesión por org) e Instagram por Meta; tablas `conversations`/`messages` (migraciones **059**, **060**).
+- Responder desde VendéPro (port `MessagingGateway`, adapters WAHA y Meta), delegar conversaciones, delegar un lead le pasa sus conversaciones.
+- Conectar WhatsApp desde la app con un botón y un QR.
+- Avisos por campana: mensaje nuevo (sólo cuando el cliente toma la palabra) y WhatsApp desconectado.
+- Permisos en el servidor: el agente sólo ve y opera lo que le delegaron.
+- Contrato con el bot de n8n compatible con Chatwoot (`message_created` crudo, mismas rutas).
+- Carpetas (mías / sin asignar / todas), búsqueda, filtros por canal y etiqueta, etiquetas desde el hilo, respuestas rápidas con las plantillas de WhatsApp.
+- **Tiempo real**: Durable Object por inmobiliaria + WebSocket; bandeja y campana al instante (174 ms medido en local), respetando permisos.
+- **Facebook Messenger** iniciado: conexión por página (id + token), ingesta, nombre del cliente desde Meta y respuesta por el canal correcto. Falta la app de Meta aprobada y OAuth.
+
+**Lo que falta**: el agente IA propiamente dicho (hoy es el bot de n8n), fachada Chatwoot completa, `agent_actions`. Pendiente operativo: migraciones 059-060, deploy de api-crm, api-public y frontend, levantar WAHA de la plataforma (`WAHA_BASE_URL`, `WAHA_API_KEY`, `INBOX_WEBHOOK_URL`).
 
 ### Feature 11 — Asistente IA interno 🟠
 

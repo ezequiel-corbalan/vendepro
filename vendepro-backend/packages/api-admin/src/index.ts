@@ -307,10 +307,12 @@ app.get('/notifications', async (c) => {
 app.get('/appraisal-templates', async (c) => {
   const uc = new ListAppraisalTemplatesUseCase(new D1AppraisalTemplateRepository(c.env.DB))
   const kind = c.req.query('kind') as any
+  const op = c.req.query('operation_type')
+  const operationType = op === 'venta' || op === 'alquiler' ? op : undefined
   const onlyActive = c.req.query('active') === '1'
   // Agents only see system + org + own templates; admins see all
   const agentId = c.get('userRole') !== 'admin' ? c.get('userId') : undefined
-  const list = await uc.execute({ orgId: c.get('orgId'), kind, onlyActive, agentId })
+  const list = await uc.execute({ orgId: c.get('orgId'), kind, operationType, onlyActive, agentId })
   return c.json(list)
 })
 
@@ -334,6 +336,7 @@ app.post('/appraisal-templates', async (c) => {
     agentId,
     name: body.name,
     kind: body.kind,
+    operation_type: body.operation_type === 'alquiler' ? 'alquiler' : 'venta',
     description: body.description ?? null,
     preview_image_url: body.preview_image_url ?? null,
     blocks: body.blocks ?? [],

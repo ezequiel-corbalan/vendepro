@@ -2,6 +2,7 @@ import type {
   TemplateBlock, HydratedBlock, AppraisalContext,
   ResolvedVars, BlockOverrides, RenderMode,
 } from './types'
+import { blockLayout } from '@/lib/sale-report'
 
 export interface HydrateInput {
   snapshot: TemplateBlock[]
@@ -46,6 +47,20 @@ export function hydrateBlocks(input: HydrateInput): HydratedBlock[] {
       ;(resolved as any).comparables = input.appraisal.comparables
     }
 
+    // Alquiler: dos páginas usan un dato que se carga en otra (la métrica del
+    // barrio y la leyenda legal de la portada), para no pedirlo dos veces.
+    if (input.appraisal.operation_type === 'alquiler') {
+      if (block.type === 'rental_value') resolved.metrics = blockData(input, 'rental_metrics')
+      if (block.type === 'numbered_steps' && data.show_agent_contact) {
+        resolved.legal_text = blockData(input, 'cover')?.legal_text
+      }
+    }
+
+    // Informe de venta para imprimir: la leyenda legal de la portada va también al cierre.
+    if (block.type === 'work_conditions' && blockLayout(block.data) && !resolved.legal_text) {
+      resolved.legal_text = blockData(input, 'cover')?.legal_text
+    }
+
     const varsArr = Array.isArray(data.vars) ? (data.vars as string[]) : []
     const chartVars = [data.chart_1_var, data.chart_2_var].filter(Boolean) as string[]
     const allRefs = [...varsArr, ...chartVars]
@@ -63,4 +78,10 @@ export function hydrateBlocks(input: HydrateInput): HydratedBlock[] {
 
     return { ...block, resolved_data: finalData }
   })
+}
+
+/** Datos de otro bloque del mismo informe, con los cambios de esta tasación aplicados. */
+function blockData(input: HydrateInput, type: TemplateBlock['type']): Record<string, any> | undefined {
+  const b = input.snapshot.find((x) => x.type === type)
+  return b ? { ...(b.data as Record<string, any>), ...(input.overrides[b.id] ?? {}) } : undefined
 }

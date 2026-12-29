@@ -1,6 +1,6 @@
 # 🎨 Frontend Overview
 
-Next.js 15 (App Router) con TypeScript, TailwindCSS 4, deploy en Cloudflare Pages vía `@opennextjs/cloudflare`.
+Next.js 16 (App Router) con TypeScript, TailwindCSS 4, deploy en Cloudflare Pages vía `@opennextjs/cloudflare`.
 
 ## Path
 

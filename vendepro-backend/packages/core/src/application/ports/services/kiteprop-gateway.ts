@@ -73,6 +73,8 @@ export interface KitepropPropertyDTO {
   price: number | null
   currency: string | null // 'USD' | 'ARS'
   cover_photo: string | null
+  /** URL pública del aviso, si KiteProp la informa. */
+  listing_url?: string | null
   agent_email: string | null
   agent_name: string | null
 }

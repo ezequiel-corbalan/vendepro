@@ -51,6 +51,7 @@ export default function EditarPropiedadPage() {
     owner_name: '',
     owner_phone: '',
     owner_email: '',
+    listing_url: '',
     operation_type_id: 1,
     commercial_stage_id: null as number | null,
     status_id: 1,
@@ -86,6 +87,7 @@ export default function EditarPropiedadPage() {
         owner_name: p.owner_name || '',
         owner_phone: p.owner_phone || '',
         owner_email: p.owner_email || '',
+        listing_url: p.listing_url || '',
         operation_type_id: p.operation_type_id ?? 1,
         commercial_stage_id: p.commercial_stage_id ?? null,
         status_id: p.status_id ?? 1,
@@ -126,6 +128,7 @@ export default function EditarPropiedadPage() {
         size_m2: form.size_m2 ? Number(form.size_m2) : null,
         asking_price: form.asking_price ? Number(form.asking_price) : null,
         contact_id: ownerContact?.id ?? null,
+        listing_url: form.listing_url.trim() || null,
         operation_type: opType?.slug ?? null,
         status: status?.slug ?? null,
         ...(isAdmin && form.agent_id ? { agent_id: form.agent_id } : {}),
@@ -241,6 +244,18 @@ export default function EditarPropiedadPage() {
           </Field>
           <Field label="Precio">
             <Input type="number" value={form.asking_price} onChange={e => update('asking_price', e.target.value)} />
+          </Field>
+          <Field
+            label="Link del aviso"
+            hint="El aviso en el portal o en tu web. Se manda en los mensajes de WhatsApp a los interesados."
+            className="col-span-2"
+          >
+            <Input
+              type="url"
+              value={form.listing_url}
+              onChange={e => update('listing_url', e.target.value)}
+              placeholder="https://www.zonaprop.com.ar/propiedades/…"
+            />
           </Field>
         </div>
       </Card>

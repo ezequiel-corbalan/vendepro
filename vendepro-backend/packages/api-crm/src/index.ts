@@ -11,9 +11,14 @@ import {
   D1PropertyRepository, D1ApiTokenRepository,
   D1LeadPropertyRepository, D1PropertyLinkRepository,
   D1WebhookRepository, D1WebhookDeliveryRepository, HttpWebhookSender,
+  D1NotificationRepository,
+  D1ConversationRepository, D1MessageRepository, createMessagingGateway,
+  WahaSessionClient, WHATSAPP_PROVIDER, parseConfig, sessionDeOrg, providerDeCanal,
+  META_PROVIDER, MetaPageConnectorHttp,
+  crearPublicadorTiempoReal, emitirTicket, verificarTicket,
   D1OrgIntegrationRepository, D1IntegrationLinkRepository, D1IntegrationSyncLogRepository,
   KitepropMcpClient,
-  D1UserIntegrationRepository, GoogleCalendarHttpClient, buildGoogleAuthUrl,
+  D1UserIntegrationRepository, GoogleCalendarHttpClient, buildGoogleAuthUrl, GoogleDriveStorage,
   D1EmailSettingsRepository, D1EmailSuppressionRepository, ResendEmailService,
   D1EmailCampaignRepository, D1EmailCampaignSendRepository, D1EmailAudienceRepository,
   HmacUnsubscribeTokenSigner,
@@ -22,9 +27,15 @@ import {
   createMarketingSender, fireMarketingEvent, fireWebhookEvent, resolveAssignedAgent,
   fireAndDrainAutomations, drainAutomationJobs, sweepTimeBasedAutomations,
 } from '@vendepro/infrastructure'
-import { Activity, propertyFromIncoming } from '@vendepro/core'
+import { Activity, OrgIntegration, propertyFromIncoming, buildMessageCreatedPayload, ConnectMetaPageUseCase, ValidationError } from '@vendepro/core'
+import {
+  GetGoogleDriveStatusUseCase, ConnectGoogleDriveUseCase, DisconnectGoogleDriveUseCase, GOOGLE_DRIVE_SCOPES,
+} from '@vendepro/core'
 import {
   GetLeadsUseCase, UpdateLeadUseCase, DeleteLeadUseCase, AdvanceLeadStageUseCase,
+  AssignLeadUseCase,
+  SendMessageUseCase, GetConversationThreadUseCase,
+  AssignConversationUseCase, ToggleConversationStatusUseCase,
   LinkLeadPropertyUseCase, UpdateLeadPropertyStatusUseCase, UnlinkLeadPropertyUseCase,
   GetLeadPropertiesUseCase, GetPropertyInterestedLeadsUseCase,
   GetContactsUseCase, CreateContactUseCase, UpdateContactUseCase, DeleteContactUseCase,
@@ -45,7 +56,7 @@ import {
   TestWebhookUseCase, ListWebhookDeliveriesUseCase,
   SaveOrgIntegrationUseCase, GetOrgIntegrationUseCase,
   TestKitepropConnectionUseCase, SyncKitepropContactsUseCase,
-  GetKitepropAgentsUseCase, SaveAgentMapUseCase,
+  GetKitepropAgentsUseCase, SaveAgentMapUseCase, ImportPropertyResponsablesUseCase,
   GetGoogleIntegrationUseCase, ConnectGoogleCalendarUseCase,
   ImportGoogleCalendarEventsUseCase,
   DisconnectGoogleCalendarUseCase, SaveGoogleIntegrationSettingsUseCase,
@@ -55,6 +66,8 @@ import {
   CreateEmailCampaignUseCase, UpdateEmailCampaignUseCase, ListEmailCampaignsUseCase,
   GetEmailCampaignUseCase, DeleteEmailCampaignUseCase, CancelEmailCampaignUseCase,
   PreviewCampaignAudienceUseCase, QueueCampaignSendUseCase, ProcessEmailQueueUseCase,
+  alcanceDe, puedeVerRegistro, duenoAlCrear,
+  puedeVerConversacion, puedeAsignarConversacion, bandejaDe, SetConversationLabelsUseCase, DomainError,
 } from '@vendepro/core'
 import {
   CreateLandingFromTemplateUseCase, UpdateLandingBlocksUseCase, AddBlockUseCase,
@@ -82,6 +95,16 @@ type Env = {
   RESEND_API_KEY?: string
   // Base pública para los links dentro de los emails (reportes, tasaciones, baja)
   PUBLIC_BASE_URL?: string
+  // WAHA de la plataforma: una instancia para todas las inmobiliarias, una
+  // sesión por organización. Sin esto, cada una necesitaría su propio
+  // servidor y conectar WhatsApp dejaría de ser autogestionable.
+  WAHA_BASE_URL?: string
+  WAHA_API_KEY?: string
+  // A dónde avisa WAHA cada mensaje entrante (el worker público).
+  INBOX_WEBHOOK_URL?: string
+  // Durable Object de tiempo real (un hub por inmobiliaria). Opcional: sin
+  // el binding la bandeja sigue andando con la consulta periódica.
+  INBOX_HUB?: DurableObjectNamespace
 }
 type AuthVars = { Variables: { userId: string; userRole: string; orgId: string } }
 
@@ -91,12 +114,16 @@ app.use('*', corsMiddleware)
 app.onError(errorHandler)
 
 const GOOGLE_CALLBACK_PATH = '/integrations/google/callback'
+const REALTIME_PATH = '/realtime'
 
 // Apply auth to all routes
 app.use('*', async (c, next) => {
   // El callback OAuth llega por redirect del navegador (sin Bearer): se
   // autentica con el JWT firmado que viaja en `state`.
   if (c.req.path === GOOGLE_CALLBACK_PATH) return next()
+  // El WebSocket de tiempo real no puede mandar Authorization: se autentica
+  // con el ticket de un minuto que viaja en la URL (ver /realtime/ticket).
+  if (c.req.path === REALTIME_PATH) return next()
   const authService = new JwtAuthService(c.env.JWT_SECRET)
   return createAuthMiddleware(authService)(c, next)
 })
@@ -106,31 +133,79 @@ app.use('*', async (c, next) => {
 // este archivo ya es largo.
 app.route('/', automationsRoutes as any)
 
+// ── PERMISOS POR ROL ───────────────────────────────────────────
+// Admin, owner y supervisor ven todo; el agente, sólo lo suyo (reglas en
+// core/domain/rules/data-access). Antes lo filtraba sólo la pantalla: el
+// servidor le daba cualquier lead, contacto o evento a quien lo pidiera.
+// Un registro ajeno responde 404 y no 403, para no confirmar que existe.
+const actorCrm = (c: any) => ({ role: c.get('userRole') as string, userId: c.get('userId') as string })
+const NO_ENCONTRADO = (que: string) => ({ error: `${que} no encontrado` })
+/** Admin, owner o supervisor. (`canSeeAll` no se importa: core lo exporta dos veces.) */
+const veTodo = (c: any) => alcanceDe(actorCrm(c)) === undefined
+
+/** El lead, si quien pregunta lo puede ver. */
+async function leadVisible(c: any, id: string | undefined) {
+  if (!id) return null
+  const lead = await new D1LeadRepository(c.env.DB).findById(id, c.get('orgId')).catch(() => null)
+  if (!lead || !puedeVerRegistro(actorCrm(c), lead.assigned_to)) return null
+  return lead
+}
+
 // ── LEADS ──────────────────────────────────────────────────────
 app.get('/leads', async (c) => {
   const { id, stage, agent_id, search, pipeline } = c.req.query()
-  const repo = new D1LeadRepository(c.env.DB)
   // Detalle de un lead puntual: ?id=X devuelve el lead solo, no toda la lista.
   if (id) {
-    const lead = await repo.findById(id, c.get('orgId'))
+    const lead = await leadVisible(c, id)
     if (!lead) return c.json({ error: 'Lead no encontrado' }, 404)
-    return c.json(lead.toObject?.() ?? lead)
+    const obj = lead.toObject?.() ?? lead
+    if (obj.pipeline !== 'comprador') return c.json(obj)
+    return c.json(withInterestProperty([obj], await latestInterestProperties(c.env.DB, c.get('orgId')))[0])
   }
-  const useCase = new GetLeadsUseCase(repo)
+  const useCase = new GetLeadsUseCase(new D1LeadRepository(c.env.DB))
   // Sin ?pipeline devuelve ambos (backward-compat con export/AI panel).
-  const leads = await useCase.execute(c.get('orgId'), { stage, agent_id, search, pipeline })
-  return c.json(leads.map(l => l.toObject?.() ?? l))
+  const leads = await useCase.execute(c.get('orgId'), {
+    stage, search, pipeline, agent_id: alcanceDe(actorCrm(c), agent_id),
+  })
+  const rows = leads.map(l => l.toObject?.() ?? l)
+  if (pipeline === 'vendedor' || !rows.some((l: any) => l.pipeline === 'comprador')) return c.json(rows)
+  return c.json(withInterestProperty(rows, await latestInterestProperties(c.env.DB, c.get('orgId'))))
 })
+
+/**
+ * Última propiedad por la que consultó cada lead comprador. El botón de WhatsApp
+ * la usa para escribir la dirección y el link del aviso en el mensaje. Si la
+ * consulta falla, los leads salen igual, sin esos dos datos.
+ */
+async function latestInterestProperties(db: D1Database, orgId: string) {
+  try {
+    return await new D1LeadPropertyRepository(db).findLatestPropertyByLead(orgId)
+  } catch {
+    return {}
+  }
+}
+
+function withInterestProperty(leads: any[], byLead: Record<string, { address: string | null; listing_url: string | null }>) {
+  return leads.map((l) => {
+    const prop = l.pipeline === 'comprador' ? byLead[l.id] : undefined
+    return prop
+      ? { ...l, interest_property_address: prop.address, interest_property_link: prop.listing_url }
+      : l
+  })
+}
 
 app.post('/leads', async (c) => {
   const body = (await c.req.json()) as any
   const leadRepo = new D1LeadRepository(c.env.DB)
   const contactRepo = new D1ContactRepository(c.env.DB)
   const useCase = new CreateLeadWithContactUseCase(leadRepo, contactRepo, new CryptoIdGenerator())
+  // Un agente crea para sí: cargarlo a nombre de otro sería delegar sin
+  // permisos ni aviso. Lo de abajo (marketing, webhook) usa este mismo valor.
+  body.assigned_to = duenoAlCrear(actorCrm(c), body.assigned_to)
   const result = await useCase.execute({
     ...body,
     org_id: c.get('orgId'),
-    assigned_to: body.assigned_to || c.get('userId'),
+    assigned_to: body.assigned_to,
   })
   // Hook marketing: evento `lead_created` (Meta + GA4 si están mapeados).
   const mk = await fireMarketingEvent(c.env, {
@@ -186,6 +261,11 @@ app.post('/leads', async (c) => {
 
 app.put('/leads', async (c) => {
   const body = (await c.req.json()) as any
+  if (!(await leadVisible(c, body?.id))) return c.json(NO_ENCONTRADO('Lead'), 404)
+  // Cambiar de dueño va por POST /leads/assign, que tiene sus permisos, avisa
+  // y deja constancia. Por acá un agente se podía sacar un lead de encima o
+  // quedarse con uno ajeno sin que nadie se enterara.
+  if (!veTodo(c)) delete body.assigned_to
   const repo = new D1LeadRepository(c.env.DB)
   const useCase = new UpdateLeadUseCase(repo)
   const result = await useCase.execute({ ...body, orgId: c.get('orgId') })
@@ -202,8 +282,57 @@ app.put('/leads', async (c) => {
   return c.json({ success: true })
 })
 
+// Delegar un lead a otro agente. Aparte del PUT genérico porque además de
+// cambiar `assigned_to` avisa al agente (campana + email) y deja constancia.
+app.post('/leads/assign', async (c) => {
+  const body = (await c.req.json()) as any
+  const useCase = new AssignLeadUseCase(
+    new D1LeadRepository(c.env.DB),
+    new D1UserRepository(c.env.DB),
+    new D1NotificationRepository(c.env.DB),
+    new D1ActivityRepository(c.env.DB),
+    new CryptoIdGenerator(),
+    {
+      // Sin RESEND_API_KEY el aviso sale igual por campana: el mail se saltea.
+      service: c.env.RESEND_API_KEY ? new ResendEmailService(c.env.RESEND_API_KEY) : undefined,
+      settings: new D1EmailSettingsRepository(c.env.DB),
+      orgs: new D1OrganizationRepository(c.env.DB),
+    },
+    c.env.PUBLIC_BASE_URL ?? '',
+    // Delegar el lead le pasa también sus conversaciones del inbox.
+    new D1ConversationRepository(c.env.DB),
+  )
+  const result = await useCase.execute({
+    leadId: body.id ?? body.lead_id,
+    orgId: c.get('orgId'),
+    toAgentId: body.assigned_to,
+    actorId: c.get('userId'),
+    actorRole: c.get('userRole'),
+    note: body.note ?? null,
+  })
+
+  // Automatizaciones: `lead.assigned` ya estaba en el catálogo esperando que
+  // alguien lo emitiera. Sólo si hubo cambio real de agente.
+  if (!result.unchanged) {
+    await runInBackground(c, fireAndDrainAutomations(c.env, {
+      orgId: c.get('orgId'),
+      trigger: 'lead.assigned',
+      entityType: 'lead',
+      entityId: result.leadId,
+    }))
+  }
+  // La campana del agente se entera en el momento, no al minuto.
+  if (result.notified) {
+    await runInBackground(c, crearPublicadorTiempoReal(c.env).publicar(c.get('orgId'), {
+      tipo: 'aviso', userIds: [result.toAgentId],
+    }))
+  }
+  return c.json(result)
+})
+
 app.delete('/leads', async (c) => {
   const { id } = c.req.query()
+  if (!(await leadVisible(c, id))) return c.json(NO_ENCONTRADO('Lead'), 404)
   const repo = new D1LeadRepository(c.env.DB)
   const useCase = new DeleteLeadUseCase(repo)
   await useCase.execute(id, c.get('orgId'))
@@ -212,6 +341,7 @@ app.delete('/leads', async (c) => {
 
 app.post('/leads/stage', async (c) => {
   const body = (await c.req.json()) as any
+  if (!(await leadVisible(c, body?.id))) return c.json(NO_ENCONTRADO('Lead'), 404)
   const repo = new D1LeadRepository(c.env.DB)
   const calRepo = new D1CalendarRepository(c.env.DB)
   const historyRepo = new D1StageHistoryRepository(c.env.DB)
@@ -262,23 +392,564 @@ app.post('/leads/stage', async (c) => {
   return c.json({ ...result, marketing: mk ?? null })
 })
 
+// ── CONEXIÓN DE WHATSAPP (inbox) ──────────────────────────────
+// Conectar el número es escanear un QR: la sesión vive en el proveedor y acá
+// sólo se la configura, se la arranca y se mira cómo viene.
+
+app.get('/integrations/whatsapp', async (c) => {
+  const denied = requireAdmin(c); if (denied) return denied
+  const integracion = await new D1OrgIntegrationRepository(c.env.DB)
+    .findByOrgAndProvider(c.get('orgId'), WHATSAPP_PROVIDER)
+    .catch(() => null)
+
+  if (!integracion) return c.json({ configurado: false })
+
+  const config = parseConfig(integracion.config_json)
+  return c.json({
+    configurado: true,
+    enabled: integracion.enabled,
+    base_url: config.base_url ?? null,
+    session: config.session ?? 'default',
+    // La api key no vuelve nunca: se guarda cifrada y no hay razón para
+    // exponerla de nuevo, sólo para reemplazarla.
+    tiene_api_key: !!integracion.credentials_encrypted,
+  })
+})
+
+app.put('/integrations/whatsapp', async (c) => {
+  const denied = requireAdmin(c); if (denied) return denied
+  const body = (await c.req.json().catch(() => null)) as any
+  const baseUrl = String(body?.base_url ?? '').trim()
+  if (!baseUrl) return c.json({ error: 'La URL del proveedor es requerida' }, 400)
+
+  // Se escribe con el repositorio y no con SaveOrgIntegrationUseCase porque
+  // ése es específico de KiteProp (api key sola, sin config).
+  const repo = new D1OrgIntegrationRepository(c.env.DB)
+  const previa = await repo.findByOrgAndProvider(c.get('orgId'), WHATSAPP_PROVIDER).catch(() => null)
+
+  // Sin api key nueva se conserva la guardada: el form nunca la muestra, así
+  // que mandarla vacía significa "no la cambies".
+  const credenciales = body?.api_key
+    ? await encrypt(String(body.api_key), c.env.JWT_SECRET)
+    : previa?.credentials_encrypted ?? null
+
+  await repo.save(OrgIntegration.create({
+    id: previa?.id ?? new CryptoIdGenerator().generate(),
+    org_id: c.get('orgId'),
+    provider: WHATSAPP_PROVIDER,
+    name: 'WhatsApp',
+    credentials_encrypted: credenciales,
+    config_json: JSON.stringify({
+      provider: 'waha',
+      base_url: baseUrl,
+      session: String(body?.session ?? 'default'),
+    }),
+    enabled: body?.enabled !== false,
+    created_at: previa?.created_at,
+  }))
+  return c.json({ ok: true })
+})
+
+// ── CONEXIÓN DE LA PÁGINA DE FACEBOOK (Lead Ads) ──────────────
+// El admin pega el token de un usuario del sistema de su Business Manager; de
+// ahí se saca el token de la página, se la suscribe a los leads y se guarda
+// cifrado. El token pegado no se guarda.
+
+app.get('/integrations/meta', async (c) => {
+  const denied = requireAdmin(c); if (denied) return denied
+  const integracion = await new D1OrgIntegrationRepository(c.env.DB)
+    .findByOrgAndProvider(c.get('orgId'), META_PROVIDER)
+    .catch(() => null)
+  if (!integracion) return c.json({ configurado: false })
+
+  const config = integracion.getConfig()
+  const ownerId = (config.lead_owner_id as string | undefined) ?? null
+  const owner = ownerId
+    ? await new D1UserRepository(c.env.DB).findById(ownerId, c.get('orgId')).catch(() => null)
+    : null
+  return c.json({
+    configurado: true,
+    enabled: integracion.enabled,
+    page_id: (config.page_id as string | undefined) ?? null,
+    page_name: (config.page_name as string | undefined) ?? null,
+    tiene_token: !!integracion.credentials_encrypted,
+    // Sin dueño guardado (conexiones viejas) los leads van al primer admin.
+    lead_owner_name: owner?.full_name ?? null,
+  })
+})
+
+app.post('/integrations/meta/connect', async (c) => {
+  const denied = requireAdmin(c); if (denied) return denied
+  const body = (await c.req.json().catch(() => null)) as any
+  const uc = new ConnectMetaPageUseCase(
+    new D1OrgIntegrationRepository(c.env.DB),
+    new MetaPageConnectorHttp(),
+    new CryptoIdGenerator(),
+    (plain) => encrypt(plain, c.env.JWT_SECRET),
+  )
+  try {
+    const result = await uc.execute({
+      orgId: c.get('orgId'),
+      provider: META_PROVIDER,
+      userAccessToken: String(body?.token ?? ''),
+      pageId: body?.page_id ? String(body.page_id) : null,
+      connectedBy: c.get('userId'),
+    })
+    return c.json(result)
+  } catch (err: any) {
+    // Los errores de Meta (token vencido, permiso faltante) los resuelve el
+    // admin si los lee: van como 400 con el motivo, no como un 500 mudo.
+    if (err instanceof ValidationError) throw err
+    return c.json({ error: err?.message ?? 'No se pudo conectar con Meta' }, 400)
+  }
+})
+
+// ── INSTAGRAM Y MESSENGER (Meta) ───────────────────────────────
+// Por ahora se conectan pegando el id de la cuenta y el page access token que
+// se sacan del panel de Meta. El "Continuar con Facebook" (OAuth) necesita la
+// app de Meta aprobada; cuando esté, reemplaza este formulario y guarda lo mismo.
+const NOMBRE_CANAL: Record<string, string> = { whatsapp: 'WhatsApp', instagram: 'Instagram', facebook: 'Messenger' }
+const canalMeta = (valor: string | undefined) =>
+  valor === 'instagram' || valor === 'facebook' ? valor : null
+
+app.get('/integrations/meta/:canal', async (c) => {
+  const denied = requireAdmin(c); if (denied) return denied
+  const canal = canalMeta(c.req.param('canal'))
+  if (!canal) return c.json({ error: 'Canal inválido' }, 400)
+  const integracion = await new D1OrgIntegrationRepository(c.env.DB)
+    .findByOrgAndProvider(c.get('orgId'), providerDeCanal(canal))
+    .catch(() => null)
+  if (!integracion) return c.json({ configurado: false })
+  const config = parseConfig(integracion.config_json)
+  return c.json({
+    // La fila de Instagram puede existir sólo por la página de Lead Ads: sin
+    // la cuenta cargada, el canal de mensajes todavía no está conectado.
+    configurado: !!config.account_id,
+    enabled: integracion.enabled && !config.messages_paused,
+    account_id: config.account_id ?? null,
+    // El token no vuelve: se guarda cifrado y sólo se reemplaza.
+    tiene_token: !!integracion.credentials_encrypted,
+  })
+})
+
+app.put('/integrations/meta/:canal', async (c) => {
+  const denied = requireAdmin(c); if (denied) return denied
+  const canal = canalMeta(c.req.param('canal'))
+  if (!canal) return c.json({ error: 'Canal inválido' }, 400)
+  const body = (await c.req.json().catch(() => null)) as any
+  const cuenta = String(body?.account_id ?? '').trim()
+  if (!/^\d{5,}$/.test(cuenta)) {
+    return c.json({ error: canal === 'facebook' ? 'El id de la página es un número largo' : 'El id de la cuenta de Instagram es un número largo' }, 400)
+  }
+
+  const repo = new D1OrgIntegrationRepository(c.env.DB)
+  const provider = providerDeCanal(canal)
+  const previa = await repo.findByOrgAndProvider(c.get('orgId'), provider).catch(() => null)
+  // Sin token nuevo se conserva el guardado (el form nunca lo muestra).
+  const credenciales = body?.page_access_token
+    ? await encrypt(String(body.page_access_token).trim(), c.env.JWT_SECRET)
+    : previa?.credentials_encrypted ?? null
+  if (!credenciales) return c.json({ error: 'Falta el page access token' }, 400)
+
+  // La misma cuenta no puede quedar en dos inmobiliarias: el webhook de Meta
+  // no dice de qué org es y el mensaje caería en la primera que aparezca.
+  const otras = await repo.findEnabledByProvider(provider).catch(() => [])
+  if (otras.some(i => i.org_id !== c.get('orgId') && String(parseConfig(i.config_json).account_id ?? '') === cuenta)) {
+    return c.json({ error: 'Esa cuenta ya está conectada en otra inmobiliaria' }, 409)
+  }
+
+  // Pausar los mensajes no puede apagar la fila cuando también recibe los
+  // formularios: se anota la pausa en la config y la fila sigue activa.
+  const configPrevia = previa ? parseConfig(previa.config_json) : {}
+  const pausado = body?.enabled === false
+  const recibeFormularios = !!configPrevia.page_id
+
+  await repo.save(OrgIntegration.create({
+    id: previa?.id ?? new CryptoIdGenerator().generate(),
+    org_id: c.get('orgId'),
+    provider,
+    name: previa?.name ?? NOMBRE_CANAL[canal],
+    credentials_encrypted: credenciales,
+    // La fila de Instagram la comparte la página conectada para Lead Ads
+    // (`page_id`, `lead_owner_id`): pisarla entera cortaría la entrada de leads.
+    config_json: JSON.stringify({ ...configPrevia, account_id: cuenta, messages_paused: pausado }),
+    enabled: !pausado || recibeFormularios,
+    created_at: previa?.created_at,
+  }))
+  return c.json({ ok: true })
+})
+
+/**
+ * Conectar WhatsApp en un paso: deja la configuración lista, crea la sesión
+ * de esta inmobiliaria en el WAHA de la plataforma y devuelve el QR.
+ *
+ * La sesión se crea con un webhook propio que lleva el token de ESTA
+ * organización en el header: así un solo WAHA sirve a todas y cada mensaje
+ * entrante se atribuye solo.
+ */
+app.post('/integrations/whatsapp/connect', async (c) => {
+  const denied = requireAdmin(c); if (denied) return denied
+  const orgId = c.get('orgId')
+
+  const repo = new D1OrgIntegrationRepository(c.env.DB)
+  const previa = await repo.findByOrgAndProvider(orgId, WHATSAPP_PROVIDER).catch(() => null)
+  const configPrevia = parseConfig(previa?.config_json ?? null)
+
+  // La URL propia de la org gana: una inmobiliaria puede hospedar el suyo.
+  const baseUrl = configPrevia.base_url || c.env.WAHA_BASE_URL
+  if (!baseUrl) {
+    return c.json({ error: 'La plataforma no tiene un proveedor de WhatsApp configurado' }, 503)
+  }
+  const propio = !!configPrevia.base_url
+  const session = configPrevia.session || sessionDeOrg(orgId)
+
+  // Token de integración para el webhook de esta sesión. Se emite uno nuevo
+  // en cada conexión y se revocan los anteriores: el secreto vive sólo donde
+  // se usa (la config de la sesión en WAHA), nunca en nuestra base.
+  const tokenRepo = new D1ApiTokenRepository(c.env.DB)
+  const authService = new JwtAuthService(c.env.JWT_SECRET)
+  const NOMBRE_TOKEN = 'Inbox WhatsApp'
+  for (const viejo of await tokenRepo.findByOrg(orgId).catch(() => [])) {
+    const o = viejo.toObject?.() ?? (viejo as any)
+    if (o.name === NOMBRE_TOKEN && o.is_active) {
+      await tokenRepo.revoke(o.id, orgId).catch(() => {})
+    }
+  }
+  const nuevo = await new CreateApiTokenUseCase(tokenRepo, new CryptoIdGenerator(), authService)
+    .execute({ orgId, name: NOMBRE_TOKEN, scopes: ['inbox:write'], createdBy: c.get('userId') })
+
+  const apiKey = propio
+    ? (previa?.credentials_encrypted ? await decrypt(previa.credentials_encrypted, c.env.JWT_SECRET).catch(() => null) : null)
+    : (c.env.WAHA_API_KEY ?? null)
+
+  await repo.save(OrgIntegration.create({
+    id: previa?.id ?? new CryptoIdGenerator().generate(),
+    org_id: orgId,
+    provider: WHATSAPP_PROVIDER,
+    name: 'WhatsApp',
+    credentials_encrypted: previa?.credentials_encrypted ?? null,
+    config_json: JSON.stringify({ ...configPrevia, provider: 'waha', session, ...(propio ? {} : { base_url: undefined }) }),
+    enabled: true,
+    created_at: previa?.created_at,
+  }))
+
+  const webhookUrl = c.env.INBOX_WEBHOOK_URL ?? 'https://public.api.vendepro.com.ar/v1/inbox/messages'
+  try {
+    await new WahaSessionClient(baseUrl, apiKey, session).iniciar({ url: webhookUrl, token: nuevo.token })
+  } catch (err: any) {
+    return c.json({ error: mensajeProveedor(err) }, 502)
+  }
+  return c.json({ ok: true, session })
+})
+
+// Estado de la sesión + QR si hay que escanear.
+app.get('/integrations/whatsapp/session', async (c) => {
+  const denied = requireAdmin(c); if (denied) return denied
+  const cliente = await sessionClient(c)
+  if (!cliente) return c.json({ error: 'Configurá primero la URL del proveedor' }, 409)
+
+  try {
+    const sesion = await cliente.estado()
+    // El QR sólo existe mientras haya que escanear, y caduca en segundos.
+    const qr = sesion.estado === 'SCAN_QR_CODE' ? await cliente.qr().catch(() => null) : null
+    return c.json({ ...sesion, qr })
+  } catch (err: any) {
+    // El detalle importa: "no se pudo conectar" vs "api key inválida" son
+    // problemas distintos para quien está configurando. Pero el error crudo
+    // del runtime ("internal error; reference = f829…") no le dice nada a
+    // nadie, así que el caso más común se traduce.
+    const crudo = String(err?.message ?? '')
+    const esRed = /internal error|fetch failed|ECONNREFUSED|Network connection lost/i.test(crudo)
+    return c.json({
+      estado: 'ERROR',
+      error: esRed
+        ? 'No se pudo conectar con el proveedor. Revisá que la URL sea alcanzable desde el servidor y que el contenedor esté levantado.'
+        : crudo || 'No se pudo hablar con el proveedor',
+    }, 502)
+  }
+})
+
+app.post('/integrations/whatsapp/session/start', async (c) => {
+  const denied = requireAdmin(c); if (denied) return denied
+  const cliente = await sessionClient(c)
+  if (!cliente) return c.json({ error: 'Configurá primero la URL del proveedor' }, 409)
+
+  try {
+    await cliente.iniciar()
+    return c.json({ ok: true })
+  } catch (err: any) {
+    return c.json({ error: err?.message ?? 'No se pudo iniciar la sesión' }, 502)
+  }
+})
+
+/** El error crudo del runtime no le dice nada a quien está configurando. */
+function mensajeProveedor(err: any): string {
+  const crudo = String(err?.message ?? '')
+  return /internal error|fetch failed|ECONNREFUSED|Network connection lost/i.test(crudo)
+    ? 'No se pudo conectar con el proveedor de WhatsApp. Revisá que esté levantado y sea alcanzable.'
+    : crudo || 'No se pudo hablar con el proveedor'
+}
+
+/** Arma el cliente con lo que la org tenga guardado, o null si no hay nada. */
+async function sessionClient(c: any): Promise<WahaSessionClient | null> {
+  const integracion = await new D1OrgIntegrationRepository(c.env.DB)
+    .findByOrgAndProvider(c.get('orgId'), WHATSAPP_PROVIDER)
+    .catch(() => null)
+  const config = parseConfig(integracion?.config_json ?? null)
+  // Sin base_url propia se usa el WAHA de la plataforma: es el caso normal.
+  const baseUrl = config.base_url || c.env.WAHA_BASE_URL
+  if (!integracion || !baseUrl) return null
+
+  const apiKey = integracion.credentials_encrypted
+    ? await decrypt(integracion.credentials_encrypted, c.env.JWT_SECRET).catch(() => null)
+    : (c.env.WAHA_API_KEY ?? null)
+  return new WahaSessionClient(baseUrl, apiKey, config.session ?? sessionDeOrg(c.get('orgId')))
+}
+
+// ── TIEMPO REAL ────────────────────────────────────────────────
+// La bandeja y la campana se enteran al instante de lo que pasa, por un
+// WebSocket a un Durable Object por inmobiliaria (InboxHub). El aviso no
+// trae datos: dice qué cambió y la pantalla lo pide por la API de siempre.
+
+// Paso 1: con la sesión normal, un ticket de un minuto para conectarse.
+app.post('/realtime/ticket', async (c) => {
+  if (!c.env.INBOX_HUB) return c.json({ error: 'Tiempo real no disponible' }, 503)
+  const ticket = await emitirTicket(c.env.JWT_SECRET, {
+    userId: c.get('userId'),
+    orgId: c.get('orgId'),
+    veTodo: bandejaDe({ role: c.get('userRole'), userId: c.get('userId') }) === undefined,
+  })
+  return c.json({ ticket })
+})
+
+// Paso 2: el WebSocket, con el ticket en la URL. Se pasa al hub de SU org.
+app.get(REALTIME_PATH, async (c) => {
+  if (!c.env.INBOX_HUB) return c.json({ error: 'Tiempo real no disponible' }, 503)
+  if (c.req.header('Upgrade') !== 'websocket') return c.json({ error: 'Se esperaba un WebSocket' }, 426)
+  const datos = await verificarTicket(c.env.JWT_SECRET, c.req.query('ticket') ?? '')
+  if (!datos) return c.json({ error: 'Ticket vencido o inválido' }, 401)
+
+  const hub = c.env.INBOX_HUB.get(c.env.INBOX_HUB.idFromName(datos.orgId))
+  const headers = new Headers(c.req.raw.headers)
+  headers.set('X-User-Id', datos.userId)
+  headers.set('X-Ve-Todo', datos.veTodo ? '1' : '0')
+  return hub.fetch(new Request('https://hub/conectar', { headers }))
+})
+
+/** Avisa en vivo que cambió una conversación (best-effort, fuera de la respuesta). */
+function avisarConversacion(c: any, conv: { id: string; assignee_id: string | null }, previo?: string | null) {
+  return runInBackground(c, crearPublicadorTiempoReal(c.env).publicar(c.get('orgId'), {
+    tipo: 'conversacion', conversationId: conv.id, assigneeId: conv.assignee_id, previoAssigneeId: previo ?? null,
+  }))
+}
+
+// ── INBOX ──────────────────────────────────────────────────────
+// Permisos (ver conversation-access en core): admin/owner/supervisor ven todo;
+// el agente, sólo lo que le delegaron. Sin esto un agente leía cualquier hilo
+// pidiéndolo por id, aunque la pantalla no se lo mostrara.
+const actorInbox = (c: any) => ({ role: c.get('userRole') as string, userId: c.get('userId') as string })
+
+/**
+ * La conversación, si quien pregunta la puede ver. 404 y no 403 para una
+ * ajena: así no se confirma que el id existe.
+ */
+async function conversacionVisible(c: any) {
+  const conv = await new D1ConversationRepository(c.env.DB)
+    .findById(c.req.param('id'), c.get('orgId'))
+  if (!conv || !puedeVerConversacion(actorInbox(c), conv.assignee_id)) return null
+  return conv
+}
+
+const NO_ENCONTRADA = { error: 'Conversación no encontrada' }
+
+// Bandeja: la lista que ve el agente, con filtros por estado y asignado.
+// Carpetas: `mias` (asignadas a quien pregunta), `sin_asignar` (la cola) y
+// `todas`. Un agente tiene sólo "mías" — la regla de bandejaDe pisa lo que
+// pida, así que la carpeta es comodidad y no un permiso.
+app.get('/conversations', async (c) => {
+  const { status, channel, assignee_id, unassigned, carpeta, q, label } = c.req.query()
+  const propias = bandejaDe(actorInbox(c))
+  const asignadoA = propias
+    ?? (carpeta === 'mias' ? c.get('userId') : assignee_id)
+  const repo = new D1ConversationRepository(c.env.DB)
+  const conversaciones = await repo.findByOrg(c.get('orgId'), {
+    status: status as any,
+    channel: channel as any,
+    // Un agente no puede pedir la bandeja de otro ni la cola cambiando el query.
+    assignee_id: asignadoA,
+    unassigned: propias ? false : (carpeta === 'sin_asignar' || unassigned === '1'),
+    search: q || undefined,
+    label: label || undefined,
+  })
+  return c.json(conversaciones.map(cv => ({ ...cv.toObject(), window_open: cv.isWindowOpen() })))
+})
+
+// Contadores de las carpetas y etiquetas en uso, para armar la bandeja.
+app.get('/conversations/carpetas', async (c) => {
+  const actor = actorInbox(c)
+  const repo = new D1ConversationRepository(c.env.DB)
+  const [conteos, etiquetas] = await Promise.all([
+    repo.countOpenByFolder(c.get('orgId'), actor.userId),
+    repo.findLabels(c.get('orgId')),
+  ])
+  // Un agente sólo tiene su carpeta: no se le cuenta la cola ni el total.
+  const veTodas = bandejaDe(actor) === undefined
+  return c.json({
+    reparte: veTodas,
+    carpetas: veTodas ? conteos : { mias: conteos.mias },
+    etiquetas,
+  })
+})
+
+// Reemplaza las etiquetas de una conversación (la lista completa, como el bot).
+app.post('/conversations/:id/labels', async (c) => {
+  if (!(await conversacionVisible(c))) return c.json(NO_ENCONTRADA, 404)
+  const body = (await c.req.json().catch(() => ({}))) as any
+  if (!Array.isArray(body?.labels)) return c.json({ error: 'labels tiene que ser una lista' }, 400)
+  const labels = body.labels
+    .filter((l: unknown): l is string => typeof l === 'string')
+    .map((l: string) => l.trim().slice(0, 40))
+  const conv = await new SetConversationLabelsUseCase(new D1ConversationRepository(c.env.DB))
+    .execute(c.req.param('id'), c.get('orgId'), labels)
+  await avisarConversacion(c, conv)
+  return c.json({ id: conv.id, labels: conv.labels })
+})
+
+// El hilo completo de una conversación.
+app.get('/conversations/:id/messages', async (c) => {
+  if (!(await conversacionVisible(c))) return c.json(NO_ENCONTRADA, 404)
+  const uc = new GetConversationThreadUseCase(
+    new D1ConversationRepository(c.env.DB),
+    new D1MessageRepository(c.env.DB),
+  )
+  const mensajes = await uc.getMessages(c.req.param('id'), c.get('orgId'), 200)
+  return c.json(mensajes.map(m => m.toObject()))
+})
+
+// Asignar la conversación a un agente (o devolverla a la cola con null).
+app.post('/conversations/:id/assignments', async (c) => {
+  const conv = await conversacionVisible(c)
+  if (!conv) return c.json(NO_ENCONTRADA, 404)
+  const body = (await c.req.json().catch(() => ({}))) as any
+  const nuevo = body?.assignee_id ?? null
+  if (!puedeAsignarConversacion(actorInbox(c), conv.assignee_id, nuevo)) {
+    return c.json({ error: 'Sólo un admin o supervisor puede delegar conversaciones' }, 403)
+  }
+  const asignada = await new AssignConversationUseCase(
+    new D1ConversationRepository(c.env.DB),
+    new D1UserRepository(c.env.DB),
+  ).execute(c.req.param('id'), c.get('orgId'), nuevo)
+  // El dueño anterior también se entera: la conversación sale de su bandeja.
+  await avisarConversacion(c, asignada, conv.assignee_id)
+  return c.json({ id: asignada.id, assignee_id: asignada.assignee_id })
+})
+
+// Abrir / cerrar desde la bandeja.
+app.post('/conversations/:id/toggle_status', async (c) => {
+  if (!(await conversacionVisible(c))) return c.json(NO_ENCONTRADA, 404)
+  const body = (await c.req.json().catch(() => ({}))) as any
+  const conv = await new ToggleConversationStatusUseCase(new D1ConversationRepository(c.env.DB))
+    .execute(c.req.param('id'), c.get('orgId'), body?.status)
+  await avisarConversacion(c, conv)
+  return c.json({ id: conv.id, status: conv.status })
+})
+
+
+// Responder una conversación desde el CRM. El bot de n8n manda por su propia
+// ruta con token (ver api-public); acá entra el agente con su sesión.
+app.post('/conversations/:id/messages', async (c) => {
+  const orgId = c.get('orgId')
+  const body = (await c.req.json().catch(() => null)) as any
+  if (!body || typeof body.content !== 'string') {
+    return c.json({ error: 'content es requerido' }, 400)
+  }
+  // Contestar desde el número de la inmobiliaria en nombre de otro agente es
+  // peor que leer: el cliente lo recibe.
+  const charla = await conversacionVisible(c)
+  if (!charla) return c.json(NO_ENCONTRADA, 404)
+
+  // Por el canal de la conversación. Antes salía siempre por WhatsApp: una
+  // respuesta a un cliente de Instagram no llegaba.
+  const gateway = await createMessagingGateway(c.env, orgId, charla.channel)
+  if (!gateway) {
+    return c.json({ error: `La inmobiliaria no tiene ${NOMBRE_CANAL[charla.channel] ?? 'el canal'} conectado` }, 409)
+  }
+
+  const useCase = new SendMessageUseCase(
+    new D1ConversationRepository(c.env.DB),
+    new D1MessageRepository(c.env.DB),
+    gateway,
+    new CryptoIdGenerator(),
+  )
+  // Un error del proveedor (token vencido, número desconectado) vuelve como
+  // 502 con su motivo: antes llegaba "Internal server error" y el agente no
+  // sabía si reintentar o avisar. Los errores de dominio siguen su curso.
+  let result
+  try {
+    result = await useCase.execute({
+      conversationId: c.req.param('id'),
+      orgId,
+      text: body.content,
+      senderType: 'agent',
+      senderId: c.get('userId'),
+    })
+  } catch (e: any) {
+    if (e instanceof DomainError) throw e
+    return c.json({ error: `No se pudo enviar: ${e?.message ?? 'el proveedor no respondió'}` }, 502)
+  }
+
+  // El bot escucha también los salientes: así se entera de que contestó un
+  // humano y se pausa solo (esa lógica ya vive en n8n).
+  // `sender.type: 'user'` es lo que le permite al bot distinguir a un humano
+  // de sí mismo: antes este payload no traía remitente y llegaba igual que uno
+  // del bot.
+  const agente = await new D1UserRepository(c.env.DB).findById(c.get('userId'), orgId).catch(() => null)
+  await runInBackground(c, fireWebhookEvent(c.env, {
+    orgId,
+    event: 'message_created',
+    payload: buildMessageCreatedPayload({
+      conversation: result.conversation as any,
+      message: {
+        id: result.messageId, content: body.content, attachments: [],
+        direction: 'out', senderType: 'agent', createdAt: result.createdAt,
+      },
+      senderName: agente?.full_name ?? null,
+    }),
+  }))
+
+  await avisarConversacion(c, charla)
+  return c.json(result, 201)
+})
+
 // ── LEAD PROPERTIES (propiedades de interés de un lead comprador) ──
+/** Un vínculo lead↔propiedad se puede tocar si se puede ver su lead. */
+async function vinculoVisible(c: any, id: string | undefined) {
+  if (!id) return false
+  const vinculo = await new D1LeadPropertyRepository(c.env.DB).findById(id, c.get('orgId')).catch(() => null)
+  return !!vinculo && !!(await leadVisible(c, vinculo.lead_id))
+}
+
 app.get('/lead-properties', async (c) => {
   const { lead_id, property_id } = c.req.query()
   const repo = new D1LeadPropertyRepository(c.env.DB)
   if (lead_id) {
+    if (!(await leadVisible(c, lead_id))) return c.json(NO_ENCONTRADO('Lead'), 404)
     const useCase = new GetLeadPropertiesUseCase(repo)
     return c.json(await useCase.execute({ orgId: c.get('orgId'), leadId: lead_id }))
   }
   if (property_id) {
     const useCase = new GetPropertyInterestedLeadsUseCase(repo)
-    return c.json(await useCase.execute({ orgId: c.get('orgId'), propertyId: property_id }))
+    const interesados = (await useCase.execute({ orgId: c.get('orgId'), propertyId: property_id })) as any[]
+    // Los interesados son leads (traen nombre y teléfono): un agente ve los suyos.
+    const propio = alcanceDe(actorCrm(c))
+    return c.json(propio ? interesados.filter(i => i.lead_assigned_to === propio) : interesados)
   }
   return c.json({ error: 'Falta lead_id o property_id' }, 400)
 })
 
 app.post('/lead-properties', async (c) => {
   const body = (await c.req.json()) as any
+  if (!(await leadVisible(c, body?.lead_id))) return c.json(NO_ENCONTRADO('Lead'), 404)
   const useCase = new LinkLeadPropertyUseCase(
     new D1LeadPropertyRepository(c.env.DB),
     new D1LeadRepository(c.env.DB),
@@ -296,6 +967,7 @@ app.post('/lead-properties', async (c) => {
 
 app.put('/lead-properties', async (c) => {
   const body = (await c.req.json()) as any
+  if (!(await vinculoVisible(c, body?.id))) return c.json(NO_ENCONTRADO('Vínculo'), 404)
   const useCase = new UpdateLeadPropertyStatusUseCase(new D1LeadPropertyRepository(c.env.DB))
   const result = await useCase.execute({
     orgId: c.get('orgId'),
@@ -310,6 +982,7 @@ app.put('/lead-properties', async (c) => {
 app.delete('/lead-properties', async (c) => {
   const { id } = c.req.query()
   if (!id) return c.json({ error: 'Falta id' }, 400)
+  if (!(await vinculoVisible(c, id))) return c.json(NO_ENCONTRADO('Vínculo'), 404)
   const useCase = new UnlinkLeadPropertyUseCase(new D1LeadPropertyRepository(c.env.DB))
   return c.json(await useCase.execute({ orgId: c.get('orgId'), id }))
 })
@@ -820,6 +1493,28 @@ app.put('/integrations/kiteprop/agent-map', async (c) => {
   return c.json(result, result.ok ? 200 : 400)
 })
 
+// Planilla de responsables: id de aviso KiteProp → agente a cargo. Los leads
+// compradores nuevos se le asignan al responsable de la propiedad consultada.
+app.put('/integrations/kiteprop/property-responsables', async (c) => {
+  const denied = requireAdmin(c); if (denied) return denied
+  const body = (await c.req.json().catch(() => ({}))) as any
+  const text = typeof body.text === 'string' ? body.text : ''
+  if (text.length > 500_000) return c.json({ ok: false, error: 'La planilla es demasiado grande' }, 400)
+  const useCase = new ImportPropertyResponsablesUseCase(
+    new D1OrgIntegrationRepository(c.env.DB),
+    new D1UserRepository(c.env.DB),
+    new D1PropertyLinkRepository(c.env.DB),
+    new D1PropertyRepository(c.env.DB),
+    new D1LeadRepository(c.env.DB),
+  )
+  const result = await useCase.execute({
+    orgId: c.get('orgId'),
+    text,
+    name_map: (body.name_map && typeof body.name_map === 'object') ? body.name_map as Record<string, string> : undefined,
+  })
+  return c.json(result, result.ok ? 200 : 400)
+})
+
 app.get('/integrations/kiteprop/log', async (c) => {
   const denied = requireAdmin(c); if (denied) return denied
   const repo = new D1IntegrationSyncLogRepository(c.env.DB)
@@ -908,6 +1603,48 @@ app.get('/integrations/google/auth-url', async (c) => {
   })
 })
 
+// ── Google Drive de la inmobiliaria (motor propio de documentación) ──
+// Conexión de la ORG, no del agente: la hace un admin y los archivos del
+// portal del propietario quedan en ese Drive. Mismo OAuth client y mismo
+// callback que Calendar; el `state` lleva el propósito.
+app.get('/integrations/google-drive', async (c) => {
+  return c.json({
+    ...(await new GetGoogleDriveStatusUseCase(new D1OrgIntegrationRepository(c.env.DB)).execute(c.get('orgId'))),
+    configured: googleConfigured(c.env),
+  })
+})
+
+app.get('/integrations/google-drive/auth-url', async (c) => {
+  const role = c.get('userRole')
+  if (role !== 'admin' && role !== 'owner') return c.json({ error: 'Sólo un administrador puede conectar el Drive' }, 403)
+  if (!googleConfigured(c.env)) {
+    return c.json({ error: 'Google no está configurado en el servidor (faltan GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET)' }, 501)
+  }
+  const state = await new JwtAuthService(c.env.JWT_SECRET).createToken({
+    purpose: 'google_drive_oauth',
+    sub: c.get('userId'),
+    org_id: c.get('orgId'),
+    return_to: c.req.header('Origin') || c.env.FRONTEND_URL || '',
+  }, { expiresIn: '10m' })
+  return c.json({
+    url: buildGoogleAuthUrl({
+      clientId: c.env.GOOGLE_CLIENT_ID as string,
+      redirectUri: googleRedirectUri(c),
+      state,
+      scope: GOOGLE_DRIVE_SCOPES,
+    }),
+  })
+})
+
+app.delete('/integrations/google-drive', async (c) => {
+  const useCase = new DisconnectGoogleDriveUseCase(
+    new D1OrgIntegrationRepository(c.env.DB),
+    googleGateway(c.env),
+    (cipher) => decrypt(cipher, c.env.JWT_SECRET),
+  )
+  return c.json(await useCase.execute(c.get('orgId'), c.get('userRole')))
+})
+
 // Redirect de Google (sin Bearer: el middleware lo deja pasar y acá se
 // valida el JWT de `state`, que lleva userId/orgId y expira a los 10 min).
 app.get(GOOGLE_CALLBACK_PATH, async (c) => {
@@ -922,6 +1659,33 @@ app.get(GOOGLE_CALLBACK_PATH, async (c) => {
     url.searchParams.set('google', status)
     if (reason) url.searchParams.set('reason', reason)
     return c.redirect(url.toString(), 302)
+  }
+
+  // Drive de documentación: vuelve a Integraciones con ?drive=ok|error.
+  if (payload?.purpose === 'google_drive_oauth') {
+    const back = (status: 'ok' | 'error', reason?: string) => {
+      if (!returnTo) return c.json({ drive: status, reason: reason ?? null }, status === 'ok' ? 200 : 400)
+      const url = new URL('/configuracion/conexiones', returnTo)
+      url.searchParams.set('drive', status)
+      if (reason) url.searchParams.set('reason', reason)
+      return c.redirect(url.toString(), 302)
+    }
+    if (error) return back('error', String(error))
+    if (!code || typeof payload.org_id !== 'string') return back('error', 'sin_code')
+    if (!googleConfigured(c.env)) return back('error', 'no_configurado')
+    try {
+      await new ConnectGoogleDriveUseCase(
+        new D1OrgIntegrationRepository(c.env.DB),
+        googleGateway(c.env),
+        (accessToken) => new GoogleDriveStorage(accessToken),
+        new CryptoIdGenerator(),
+        (plain) => encrypt(plain, c.env.JWT_SECRET),
+      ).execute({ orgId: payload.org_id, code, redirectUri: googleRedirectUri(c) })
+      return back('ok')
+    } catch (err: any) {
+      const reason = typeof err?.message === 'string' && err.message.length < 200 ? err.message : 'canje_fallido'
+      return back('error', reason)
+    }
   }
 
   if (!payload || payload.purpose !== 'google_calendar_oauth' || typeof payload.sub !== 'string') {
@@ -1050,17 +1814,30 @@ app.delete('/integrations/google', async (c) => {
 })
 
 // ── CONTACTS ───────────────────────────────────────────────────
+/** Contacto a su nombre, o de alguno de sus leads. */
+async function contactoVisible(c: any, id: string | undefined) {
+  if (!id) return false
+  const actor = actorCrm(c)
+  if (veTodo(c)) return true
+  return new D1ContactRepository(c.env.DB).isVisibleTo(id, c.get('orgId'), actor.userId).catch(() => false)
+}
+
 app.get('/contacts', async (c) => {
   const { search, agent_id, tag_id } = c.req.query()
   const repo = new D1ContactRepository(c.env.DB)
   const tagRepo = new D1TagRepository(c.env.DB)
   const useCase = new GetContactsUseCase(repo, tagRepo)
-  const contacts = await useCase.execute(c.get('orgId'), { search, agent_id, tag_id })
+  // Para un agente: los contactos a su nombre y los de sus leads delegados.
+  const actor = actorCrm(c)
+  const contacts = await useCase.execute(c.get('orgId'), veTodo(c)
+    ? { search, tag_id, agent_id }
+    : { search, tag_id, visible_to: actor.userId })
   return c.json(contacts)
 })
 
 app.get('/contacts/:id', async (c) => {
   const id = c.req.param('id')
+  if (!(await contactoVisible(c, id))) return c.json(NO_ENCONTRADO('Contacto'), 404)
   const repo = new D1ContactRepository(c.env.DB)
   const useCase = new GetContactDetailUseCase(repo)
   const detail = await useCase.execute(id, c.get('orgId'))
@@ -1077,7 +1854,7 @@ app.post('/contacts', async (c) => {
   const body = (await c.req.json()) as any
   const repo = new D1ContactRepository(c.env.DB)
   const useCase = new CreateContactUseCase(repo, new CryptoIdGenerator())
-  const result = await useCase.execute({ ...body, org_id: c.get('orgId'), agent_id: body.agent_id || c.get('userId') })
+  const result = await useCase.execute({ ...body, org_id: c.get('orgId'), agent_id: duenoAlCrear(actorCrm(c), body.agent_id) })
   // Automatizaciones: `contact.created`. Sólo el alta explícita — el contacto
   // que crea CreateLeadWithContact ya disparó `lead.created` por su lead.
   await runInBackground(c, fireAndDrainAutomations(c.env, {
@@ -1093,6 +1870,7 @@ app.put('/contacts', async (c) => {
   const body = (await c.req.json()) as any
   const { id } = c.req.query()
   if (!id) return c.json({ error: 'id es requerido' }, 400)
+  if (!(await contactoVisible(c, id))) return c.json(NO_ENCONTRADO('Contacto'), 404)
   const repo = new D1ContactRepository(c.env.DB)
   const useCase = new UpdateContactUseCase(repo)
   await useCase.execute(id, c.get('orgId'), {
@@ -1108,6 +1886,10 @@ app.put('/contacts', async (c) => {
 
 app.delete('/contacts', async (c) => {
   const { id } = c.req.query()
+  // Borrar es más que ver: un agente sólo borra contactos a SU nombre, no el
+  // de un lead que le delegaron (es de quien lo cargó).
+  const contacto = id ? await new D1ContactRepository(c.env.DB).findById(id, c.get('orgId')).catch(() => null) : null
+  if (!contacto || !puedeVerRegistro(actorCrm(c), contacto.agent_id)) return c.json(NO_ENCONTRADO('Contacto'), 404)
   const repo = new D1ContactRepository(c.env.DB)
   const useCase = new DeleteContactUseCase(repo)
   await useCase.execute(id, c.get('orgId'))
@@ -1115,11 +1897,17 @@ app.delete('/contacts', async (c) => {
 })
 
 // ── CALENDAR ───────────────────────────────────────────────────
+async function eventoVisible(c: any, id: string | undefined) {
+  if (!id) return false
+  const evento = await new D1CalendarRepository(c.env.DB).findById(id, c.get('orgId')).catch(() => null)
+  return !!evento && puedeVerRegistro(actorCrm(c), evento.agent_id)
+}
+
 app.get('/calendar', async (c) => {
   const { agent_id, start, end, event_type } = c.req.query()
   const repo = new D1CalendarRepository(c.env.DB)
   const useCase = new GetCalendarEventsUseCase(repo)
-  const events = await useCase.execute(c.get('orgId'), { agent_id, start, end, event_type })
+  const events = await useCase.execute(c.get('orgId'), { agent_id: alcanceDe(actorCrm(c), agent_id), start, end, event_type })
   return c.json(events.map(e => e.toObject()))
 })
 
@@ -1127,11 +1915,13 @@ app.post('/calendar', async (c) => {
   const body = (await c.req.json()) as any
   const repo = new D1CalendarRepository(c.env.DB)
   const useCase = new CreateCalendarEventUseCase(repo, new CryptoIdGenerator())
-  const result = await useCase.execute({ ...body, org_id: c.get('orgId'), agent_id: body.agent_id || c.get('userId') })
+  // Quien reparte agenda para otros; un agente, para sí.
+  const agenteDelEvento = duenoAlCrear(actorCrm(c), body.agent_id)
+  const result = await useCase.execute({ ...body, org_id: c.get('orgId'), agent_id: agenteDelEvento })
   // Espejo en el Google Calendar del agente (si lo conectó). Best-effort.
   const google = await mirrorEventToGoogle(c.env, {
     orgId: c.get('orgId'),
-    agentId: body.agent_id || c.get('userId'),
+    agentId: agenteDelEvento,
     eventId: result.id,
     action: 'upsert',
     attendeeEmail: typeof body.client_email === 'string' ? body.client_email : null,
@@ -1144,6 +1934,7 @@ app.post('/calendar', async (c) => {
 // una sola vez y las métricas de performance se llenan solas.
 app.put('/calendar/complete', async (c) => {
   const { id } = c.req.query()
+  if (!(await eventoVisible(c, id))) return c.json(NO_ENCONTRADO('Evento'), 404)
   const repo = new D1CalendarRepository(c.env.DB)
   const useCase = new ToggleEventCompleteUseCase(
     repo,
@@ -1156,6 +1947,7 @@ app.put('/calendar/complete', async (c) => {
 
 app.put('/calendar/reschedule', async (c) => {
   const body = (await c.req.json()) as any
+  if (!(await eventoVisible(c, body?.id))) return c.json(NO_ENCONTRADO('Evento'), 404)
   const repo = new D1CalendarRepository(c.env.DB)
   const useCase = new RescheduleEventUseCase(repo)
   await useCase.execute({ eventId: body.id, orgId: c.get('orgId'), startAt: body.start_at, endAt: body.end_at })
@@ -1177,6 +1969,7 @@ app.delete('/calendar', async (c) => {
   const repo = new D1CalendarRepository(c.env.DB)
   // Leer antes de borrar: el espejo en Google se cancela después del delete local.
   const event = await repo.findById(id, c.get('orgId')).catch(() => null)
+  if (!event || !puedeVerRegistro(actorCrm(c), event.agent_id)) return c.json(NO_ENCONTRADO('Evento'), 404)
   await repo.delete(id, c.get('orgId'))
   if (event?.google_event_id) {
     await mirrorEventToGoogle(c.env, {
@@ -1190,7 +1983,9 @@ app.delete('/calendar', async (c) => {
 app.get('/activities', async (c) => {
   const { agent_id, lead_id, contact_id, property_id, start } = c.req.query()
   const repo = new D1ActivityRepository(c.env.DB)
-  const activities = await repo.findByOrg(c.get('orgId'), { agent_id, lead_id, contact_id, property_id, since: start })
+  const activities = await repo.findByOrg(c.get('orgId'), {
+    agent_id: alcanceDe(actorCrm(c), agent_id), lead_id, contact_id, property_id, since: start,
+  })
   return c.json(activities.map(a => a.toObject?.() ?? a))
 })
 
@@ -1222,6 +2017,8 @@ app.post('/activities', async (c) => {
 app.delete('/activities', async (c) => {
   const { id } = c.req.query()
   const repo = new D1ActivityRepository(c.env.DB)
+  const actividad = id ? await repo.findById(id, c.get('orgId')).catch(() => null) : null
+  if (!actividad || !puedeVerRegistro(actorCrm(c), actividad.agent_id)) return c.json(NO_ENCONTRADO('Actividad'), 404)
   await repo.delete(id, c.get('orgId'))
   return c.json({ success: true })
 })
@@ -1756,3 +2553,7 @@ async function scheduled(event: ScheduledEvent, env: Env, ctx: ExecutionContext)
 // El default sigue siendo la app de Hono (los tests usan app.request) con el
 // handler `scheduled` adosado: wrangler resuelve default.fetch y default.scheduled.
 export default Object.assign(app, { scheduled })
+
+// El Durable Object de tiempo real vive en este worker; api-public lo usa
+// por binding con `script_name`.
+export { InboxHub } from '@vendepro/infrastructure'

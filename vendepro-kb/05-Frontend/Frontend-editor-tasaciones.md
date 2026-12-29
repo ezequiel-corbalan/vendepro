@@ -106,6 +106,15 @@ components/tasaciones/
 - `SyncTemplateSnapshot` (refrescar snapshot)
 - `GenerateAppraisalPdf` (usa CF Browser Rendering apuntando a `/t/[slug]`)
 
+## Informe de alquiler
+
+- Bloques en `renderer/blocks/rental/`. Piezas comunes en `rental-ui.tsx`; `ReportPage` es una hoja A4 completa.
+- Impresión: `print.css` usa una `@page` con nombre (`rental-report`, margen 0) sólo para `[data-rental-page]`. El resto sigue con 12 mm.
+- Los separadores entre secciones se achican si hay mucho contenido, para que cada página entre en una hoja. La tabla de la propiedad pasa a dos columnas con más de 9 filas.
+- Pasos del wizard en alquiler: Operación, Propiedad, Avisos, Valor, Ajustes, Revisar. El editor usa los mismos campos con `compact`.
+
+Reglas de negocio en [[Dominio-Tasaciones]].
+
 ## Memoria operativa
 
 - **Desktop-first para creación** (mucha info en pantalla)
