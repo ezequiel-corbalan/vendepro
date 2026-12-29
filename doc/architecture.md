@@ -6,7 +6,7 @@
 Browser / Mobile
       │
       ▼
-vendepro-frontend/          Next.js 15 en Cloudflare Pages (vendepro.com.ar)
+vendepro-frontend/          Next.js 16 en Cloudflare Pages (vendepro.com.ar)
       │  fetch con JWT Bearer
       ├── auth.api.vendepro.com.ar        vendepro-api-auth
       ├── crm.api.vendepro.com.ar         vendepro-api-crm

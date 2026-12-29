@@ -1,21 +1,15 @@
-import { dirname } from 'node:path'
-import { fileURLToPath } from 'node:url'
-import { FlatCompat } from '@eslint/eslintrc'
+import nextCoreWebVitals from 'eslint-config-next/core-web-vitals'
+import nextTypescript from 'eslint-config-next/typescript'
 
 /**
  * ESLint 9 (flat config).
  *
- * `npm run lint` estaba en package.json pero nunca hubo archivo de config, así
- * que el script fallaba siempre. `eslint-config-next` todavía se distribuye en
- * formato eslintrc (no expone flat config), por eso se carga con FlatCompat.
+ * Desde Next 16 `eslint-config-next` exporta flat config nativa, así que se
+ * importa directo (antes hacía falta el adaptador FlatCompat).
  *
- * `next/core-web-vitals` trae las reglas de React/hooks/a11y de Next;
- * `next/typescript` suma las de @typescript-eslint.
+ * `core-web-vitals` trae las reglas de React/hooks/a11y de Next;
+ * `typescript` suma las de @typescript-eslint.
  */
-const compat = new FlatCompat({
-  baseDirectory: dirname(fileURLToPath(import.meta.url)),
-})
-
 export default [
   {
     ignores: [
@@ -27,7 +21,8 @@ export default [
     ],
   },
 
-  ...compat.extends('next/core-web-vitals', 'next/typescript'),
+  ...nextCoreWebVitals,
+  ...nextTypescript,
 
   {
     rules: {
@@ -35,6 +30,16 @@ export default [
       // doc/frontend.md): las APIs son externas y no hay tipos generados.
       // Prohibirlo sería pelear con una decisión ya tomada del proyecto.
       '@typescript-eslint/no-explicit-any': 'off',
+
+      // Reglas del React Compiler que llegaron con eslint-config-next 16. Marcan
+      // 81 lugares de código que ya existía (casi todos `setState` dentro de un
+      // `useEffect` para cargar datos). Quedan como aviso para que la migración
+      // a Next 16 no arrastre un refactor; se suben a error cuando se limpien.
+      'react-hooks/set-state-in-effect': 'warn',
+      'react-hooks/purity': 'warn',
+      'react-hooks/preserve-manual-memoization': 'warn',
+      'react-hooks/refs': 'warn',
+      'react-hooks/immutability': 'warn',
     },
   },
 
