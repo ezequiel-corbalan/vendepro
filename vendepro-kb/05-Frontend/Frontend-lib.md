@@ -127,7 +127,7 @@ Submódulo específico para gestión de landings:
 
 | Lib | Versión | Uso |
 |---|---|---|
-| next | ^15.5.14 | App Router |
+| next | ^16.5.3 | App Router |
 | react | ^18.3.1 | |
 | tailwindcss | ^4 | |
 | lucide-react | ^0.577 | iconos (sin barrel imports) |

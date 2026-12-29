@@ -17,6 +17,16 @@
 // ============================================================
 
 import type { AppraisalContext, TemplateBlock } from './types'
+import { hasRentalMetrics } from './blocks/rental/RentalMetricsBlock'
+import { hasRentalConditions } from './blocks/rental/RentalConditionsBlock'
+import { hasNumberedStepsContent } from './blocks/rental/NumberedStepsBlock'
+import { blockLayout } from '@/lib/sale-report'
+import { proposalItems } from './blocks/sale/SaleProposalBlock'
+import { hasSaleMarket } from './blocks/sale/SaleMarketBlock'
+import { hasSaleFunnel } from './blocks/sale/SaleFunnelBlock'
+import { hasSaleHistory } from './blocks/sale/SaleHistoryBlock'
+import { hasSaleZone } from './blocks/sale/SaleZoneBlock'
+import { hasSaleConditions } from './blocks/sale/SaleConditionsBlock'
 
 export interface BlockCompleteness {
   complete: boolean
@@ -38,6 +48,26 @@ export function getBlockCompleteness(
 ): BlockCompleteness {
   const ok: BlockCompleteness = { complete: true, missingLabel: null }
   const missing = (label: string): BlockCompleteness => ({ complete: false, missingLabel: label })
+
+  // Diseño de venta para imprimir: una página sin datos no sale. Los bloques
+  // sin `layout` (todas las tasaciones anteriores) siguen las reglas de abajo.
+  // Se mira resolved_data para contar lo cargado en esta tasación.
+  const layout = blockLayout(block.data)
+  if (layout) {
+    const d = { ...(block.data as object), ...((block as { resolved_data?: object }).resolved_data ?? {}) } as any
+    switch (block.type) {
+      case 'cover':
+        return layout === 'report' || hasPositiveNum(appraisal.prices?.suggested) ? ok : missing('el precio sugerido')
+      case 'price_projection':
+        return hasPositiveNum(appraisal.prices?.suggested) ? ok : missing('el precio sugerido')
+      case 'proposal_commercial': return proposalItems(d).length > 0 ? ok : missing('los puntos de la propuesta')
+      case 'market_stats': return hasSaleMarket(d) ? ok : missing('cuántas propiedades se publican y se venden')
+      case 'funnel_chart': return hasSaleFunnel(d) ? ok : missing('las vistas o las etapas del aviso')
+      case 'notary_charts': return hasSaleHistory(d) ? ok : missing('los datos históricos')
+      case 'zone_map': return hasSaleZone(d) ? ok : missing('los valores de la zona')
+      case 'work_conditions': return hasSaleConditions(d) ? ok : missing('los honorarios o la documentación')
+    }
+  }
 
   switch (block.type) {
     case 'property_data':
@@ -63,6 +93,21 @@ export function getBlockCompleteness(
       const count = (appraisal.comparables ?? []).filter(c => (c.kind ?? 'publicacion') === kind).length
       return count > 0 ? ok : missing(kind === 'venta' ? 'al menos una propiedad vendida en la zona' : 'al menos una propiedad comparable')
     }
+
+    // ── Alquiler ──
+    case 'rental_value':
+    case 'rental_strategy':
+      return hasPositiveNum(appraisal.prices?.suggested) ? ok : missing('el valor de publicación recomendado')
+
+    case 'rental_metrics':
+      // Sin métricas (o con menos de 10 casos) la página no sale.
+      return hasRentalMetrics(block.data as any) ? ok : missing('las métricas de alquiler (mínimo 10 casos)')
+
+    case 'rental_conditions':
+      return hasRentalConditions(block.data as any) ? ok : missing('los honorarios o las condiciones del contrato')
+
+    case 'numbered_steps':
+      return hasNumberedStepsContent(block.data as any) ? ok : missing('al menos un paso')
 
     case 'heading':
       return hasText((block.data as { text?: unknown }).text) ? ok : missing('el texto del título')

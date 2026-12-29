@@ -30,6 +30,7 @@ import { EmptyState } from '@/components/ui/EmptyState'
 import { Input, Select, Textarea } from '@/components/ui/Input'
 import { Heading, Text } from '@/components/ui/Typography'
 import { CallButton, WhatsAppButton } from '@/components/ui/ContactButtons'
+import { leadWhatsAppContext } from '@/lib/whatsapp-templates'
 import AIChatPanel from '@/components/ai/AIChatPanel'
 import { MarkNotCapturedModal, type NotCapturedResult } from '@/components/leads/MarkNotCapturedModal'
 import { apiFetch } from '@/lib/api'
@@ -1089,7 +1090,7 @@ function LeadCard({ lead, onAdvance, onLost, onDelete, onRefresh }: { lead: any;
             <>
               <CallButton phone={lead.phone} iconOnly onClick={() => logContactActivity(lead, 'llamada')}
                 className="flex-1 w-12 h-auto rounded-none bg-transparent text-gray-500 hover:bg-gray-50 active:bg-gray-100 hover:opacity-100 transition-colors" />
-              <WhatsAppButton phone={lead.phone} iconOnly templateContext={{ name: lead.full_name, address: lead.property_address || lead.neighborhood }} onClick={() => logContactActivity(lead, 'whatsapp')}
+              <WhatsAppButton phone={lead.phone} iconOnly templateContext={leadWhatsAppContext(lead)} onClick={() => logContactActivity(lead, 'whatsapp')}
                 className="flex-1 w-12 h-auto rounded-none bg-transparent text-gray-500 hover:bg-gray-50 active:bg-gray-100 border-t border-gray-100 hover:opacity-100 transition-colors" />
             </>
           ) : (
@@ -1117,7 +1118,7 @@ function LeadCard({ lead, onAdvance, onLost, onDelete, onRefresh }: { lead: any;
           <>
             <CallButton phone={lead.phone} onClick={() => logContactActivity(lead, 'llamada')}
               className="flex-1 rounded-none bg-transparent text-gray-600 text-xs px-0 py-2.5 hover:bg-gray-50 hover:opacity-100 transition-colors" />
-            <WhatsAppButton phone={lead.phone} templateContext={{ name: lead.full_name, address: lead.property_address || lead.neighborhood }} onClick={() => logContactActivity(lead, 'whatsapp')}
+            <WhatsAppButton phone={lead.phone} templateContext={leadWhatsAppContext(lead)} onClick={() => logContactActivity(lead, 'whatsapp')}
               className="flex-1 rounded-none bg-transparent text-gray-600 text-xs px-0 py-2.5 hover:bg-gray-50 hover:opacity-100 transition-colors" />
           </>
         ) : (
@@ -1172,7 +1173,7 @@ function KanbanCard({ lead, onAdvance, onMoveTo }: { lead: any; onAdvance: () =>
         <div className="flex gap-0.5">{Object.entries(checklist).map(([k, v]) => <div key={k} className={`w-1.5 h-1.5 rounded-full ${v ? 'bg-green-500' : 'bg-gray-200'}`} />)}</div>
         <div className="flex gap-1">
           {lead.phone && (
-            <WhatsAppButton phone={lead.phone} iconOnly templateContext={{ name: lead.full_name, address: lead.property_address || lead.neighborhood }} onClick={() => logContactActivity(lead, 'whatsapp')}
+            <WhatsAppButton phone={lead.phone} iconOnly templateContext={leadWhatsAppContext(lead)} onClick={() => logContactActivity(lead, 'whatsapp')}
               className="w-7 h-7 rounded-control bg-transparent text-whatsapp hover:bg-success/10 hover:opacity-100" />
           )}
           <Button variant="ghost" size="icon" onClick={() => setShowMove(!showMove)} aria-label="Mover a otra etapa" className="p-1 text-gray-400">

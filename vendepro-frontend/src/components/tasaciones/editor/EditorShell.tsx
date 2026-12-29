@@ -26,6 +26,11 @@ import { SegmentedControl } from '@/components/ui/SegmentedControl'
 import { useToast } from '@/components/ui/Toast'
 import { BlockField, BlockInput, BlockTextarea } from './BlockField'
 import { useConfirm } from '@/components/ui/useConfirm'
+import { RentalPropertyFields, RENTAL_SURFACE_WEIGHTS } from '../wizard/rental/RentalPropertyFields'
+import { neighborhoodFromBlocks } from '../renderer/blocks/rental/RentalMetricsBlock'
+import { textInputFromContext } from '@/lib/rental-appraisal-texts'
+import { RentalValueFields } from '../wizard/rental/RentalValueFields'
+import { RentalComparables } from '../wizard/rental/RentalComparables'
 
 interface Props {
   initial: any
@@ -51,6 +56,16 @@ function buildCtx(a: any, org: OrgCtx | null): AppraisalContext {
     comparables: a.comparables ?? [],
     agent: a.agent ?? (a.agent_name ? { name: a.agent_name, phone: a.agent_phone ?? null, email: a.agent_email ?? null, avatar_url: a.agent_avatar_url ?? null } : null),
     org: a.org ?? org,
+    contact_name: a.contact_name ?? null,
+    created_at: a.created_at ?? null,
+    // Alquiler: en venta no se agrega nada y el contexto queda como siempre.
+    ...(a.operation_type === 'alquiler'
+      ? {
+          operation_type: 'alquiler' as const,
+          currency: a.currency === 'USD' ? 'USD' as const : 'ARS' as const,
+          rental: a.rental ?? null,
+        }
+      : {}),
   }
 }
 
@@ -68,7 +83,16 @@ export function EditorShell({ initial, snapshot, context }: Props) {
   const [pdfStatus, setPdfStatus] = useState<'idle' | 'generating' | 'error'>('idle')
   const [monthlyUsed, setMonthlyUsed] = useState<number | null>(null)
 
-  const [weights, setWeights] = useState<SurfaceWeights>(DEFAULT_SURFACE_WEIGHTS)
+  const [orgWeights, setWeights] = useState<SurfaceWeights>(DEFAULT_SURFACE_WEIGHTS)
+  // Alquiler pondera con los pesos de la tasación, no con los de la
+  // organización (que son los de venta). Sin esto el editor recalculaba la
+  // superficie con otros pesos y la guardaba encima.
+  const isRental = state.appraisal.operation_type === 'alquiler'
+  const rental = (state.appraisal.rental ?? {}) as import('../renderer/types').AppraisalRentalData
+  const rentalCurrency: 'ARS' | 'USD' = state.appraisal.currency === 'USD' ? 'USD' : 'ARS'
+  const weights: SurfaceWeights = isRental ? (rental.surface_weights ?? RENTAL_SURFACE_WEIGHTS) : orgWeights
+  const patchRental = (patch: Record<string, unknown>) =>
+    dispatch({ type: 'patch_appraisal', patch: { rental: { ...rental, ...patch } } })
   const [orgCtx, setOrgCtx] = useState<OrgCtx | null>(null)
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [publishing, setPublishing] = useState(false)
@@ -85,12 +109,64 @@ export function EditorShell({ initial, snapshot, context }: Props) {
   // usuario en vez de tragarnos el error en consola (puede creer que guardó).
   const [compError, setCompError] = useState<string | null>(null)
 
+  // Sugerencia de precios con IA (sección Precios)
+  const [suggestingPrices, setSuggestingPrices] = useState(false)
+  const [pricingRationale, setPricingRationale] = useState<string | null>(null)
+
   useEffect(() => {
     apiFetch('admin', '/org-settings').then(r => r.json() as Promise<any>).then(d => {
       if (isValidWeights(d.surface_weights)) setWeights(d.surface_weights)
       if (d.name) setOrgCtx({ name: d.name, logo_url: d.logo_url ?? null, brand_color: d.brand_color ?? null, brand_accent_color: d.brand_accent_color ?? null })
     }).catch(() => {})
   }, [])
+
+  /** Los comparables cargados + los datos de la propiedad → los 3 precios y su porqué. */
+  const handleSuggestPricing = async () => {
+    setSuggestingPrices(true)
+    setPricingRationale(null)
+    try {
+      const a = state.appraisal
+      const res = await apiFetch('ai', '/suggest-appraisal-pricing', {
+        method: 'POST',
+        body: JSON.stringify({
+          property: {
+            address: a.property_address ?? null,
+            neighborhood: a.neighborhood ?? null,
+            property_type: a.property_type ?? null,
+            weighted_area: missingCovered ? null : computedWeighted ?? a.weighted_area ?? null,
+            covered_area: a.covered_area ?? null,
+            total_area: a.total_area ?? null,
+          },
+          comparables: comparables.map(c => ({
+            address: c.address ?? null,
+            kind: c.kind ?? 'publicacion',
+            total_area: c.total_area ?? null,
+            price: c.price ?? null,
+            closing_price_usd: c.closing_price_usd ?? null,
+            usd_per_m2: c.usd_per_m2 ?? null,
+            days_on_market: c.days_on_market ?? null,
+            views_per_day: c.views_per_day ?? null,
+          })),
+          swot: { strengths: a.strengths ?? null, weaknesses: a.weaknesses ?? null },
+        }),
+      })
+      const data = (await res.json().catch(() => ({}))) as any
+      if (!res.ok) throw new Error(data?.error || `Error al sugerir precios (HTTP ${res.status})`)
+      dispatch({ type: 'patch_appraisal', patch: {
+        suggested_price: data.suggested_price ?? null,
+        test_price: data.test_price ?? null,
+        expected_close_price: data.expected_close_price ?? null,
+        usd_per_m2: data.usd_per_m2 ?? null,
+      } })
+      if (data.rationale) setPricingRationale(data.rationale)
+      toast('Precios sugeridos — revisalos y ajustá lo que haga falta')
+    } catch (err) {
+      console.error('[suggest-pricing] fallo la sugerencia:', err)
+      toast((err as Error)?.message ?? 'No se pudieron sugerir precios', 'error')
+    } finally {
+      setSuggestingPrices(false)
+    }
+  }
 
   const handleAddComparable = async (data: ComparableData) => {
     try {
@@ -110,6 +186,17 @@ export function EditorShell({ initial, snapshot, context }: Props) {
         closing_price_usd: data.closing_price_usd ?? null,
         closed_at: data.closed_at ?? null,
         source_sold_property_id: data.source_sold_property_id ?? null,
+        ...(isRental
+          ? {
+              currency: data.currency ?? rentalCurrency,
+              expenses: data.expenses ?? null,
+              rooms: data.rooms ?? null,
+              bathrooms: data.bathrooms ?? null,
+              parking: data.parking ?? null,
+              details: data.details ?? null,
+              image_url: data.image_url ?? null,
+            }
+          : {}),
       })
       setComparables(prev => [...prev, { ...data, id: result.id, sort_order: prev.length }])
     } catch (e: any) {
@@ -164,7 +251,9 @@ export function EditorShell({ initial, snapshot, context }: Props) {
     })
   }
 
-  const computedWeighted = calcWeightedArea(
+  // En alquiler, sin metros cubiertos no hay ponderada (ver StepProperty).
+  const missingCovered = isRental && !state.appraisal.covered_area
+  const computedWeighted = missingCovered ? null : calcWeightedArea(
     state.appraisal.covered_area,
     state.appraisal.semi_area,
     state.appraisal.total_area,
@@ -172,10 +261,10 @@ export function EditorShell({ initial, snapshot, context }: Props) {
   )
 
   useEffect(() => {
-    if (computedWeighted !== null && computedWeighted !== state.appraisal.weighted_area) {
+    if ((computedWeighted !== null || missingCovered) && computedWeighted !== (state.appraisal.weighted_area ?? null)) {
       dispatch({ type: 'patch_appraisal', patch: { weighted_area: computedWeighted } })
     }
-  }, [computedWeighted])
+  }, [computedWeighted, missingCovered])
 
   const onConsume = useCallback((saved: { appraisal: Record<string, unknown>; overrides: Record<string, Record<string, unknown>> }) => dispatch({ type: 'consume', saved }), [dispatch])
   const { status, errorMsg, lastSavedAt, retry } = useAutosave({
@@ -326,8 +415,62 @@ export function EditorShell({ initial, snapshot, context }: Props) {
             </div>
           </section>
 
+          {isRental && (
+            <div className="mt-6 space-y-8">
+              <RentalPropertyFields
+                compact
+                address={state.appraisal.property_address ?? ''}
+                rental={rental}
+                contactName={state.appraisal.contact_name ?? null}
+                onPatchRental={patchRental}
+                onSetContactName={(name) => dispatch({ type: 'patch_appraisal', patch: { contact_name: name } })}
+              />
+              <RentalValueFields
+                compact
+                details={state.appraisal}
+                rental={rental}
+                currency={rentalCurrency}
+                textInput={textInputFromContext(ctx, neighborhoodFromBlocks(state.snapshot, state.overrides, ctx.neighborhood))}
+                onPatchDetails={(patch) => dispatch({ type: 'patch_appraisal', patch })}
+                onPatchRental={patchRental}
+              />
+              {compError && <Alert tone="danger" className="px-2 py-1 text-xs">{compError}</Alert>}
+              <RentalComparables
+                compact
+                comparables={comparables as any}
+                currency={rentalCurrency}
+                recommendedPrice={state.appraisal.suggested_price}
+                testPrice={state.appraisal.test_price}
+                coveredArea={state.appraisal.covered_area}
+                onAdd={(c) => handleAddComparable(c)}
+                onPatch={(i, patch) => { const id = comparables[i]?.id; if (id) handlePatchComparable(id, patch as Partial<ComparableData>) }}
+                onRemove={(i) => { const id = comparables[i]?.id; if (id) handleRemoveComparable(id) }}
+                onMove={(i, delta) => handleMoveComparable(i, delta)}
+              />
+            </div>
+          )}
+
+          {!isRental && <>
           <section className="mt-6">
-            <SectionTitle>Precios</SectionTitle>
+            <div className="flex items-center justify-between">
+              <SectionTitle>Precios</SectionTitle>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={handleSuggestPricing}
+                loading={suggestingPrices}
+                disabled={suggestingPrices || comparables.length === 0}
+                icon={<Wand2 className="w-4 h-4" />}
+                title={comparables.length === 0 ? 'Cargá al menos un comparable primero' : 'Sugerir precios desde los comparables'}
+              >
+                {suggestingPrices ? 'Calculando...' : 'Sugerir con IA'}
+              </Button>
+            </div>
+            {pricingRationale && (
+              <Alert tone="brand" className="mt-2 text-xs whitespace-pre-wrap" onDismiss={() => setPricingRationale(null)}>
+                {pricingRationale}
+              </Alert>
+            )}
             <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2">
               <AppraisalField label="Precio sugerido (USD)" type="number" value={state.appraisal.suggested_price} onChange={v => dispatch({ type: 'patch_appraisal', patch: { suggested_price: v ? Number(v) : null } })} />
               <AppraisalField label="Precio de prueba (USD)" type="number" value={state.appraisal.test_price} onChange={v => dispatch({ type: 'patch_appraisal', patch: { test_price: v ? Number(v) : null } })} />
@@ -366,6 +509,7 @@ export function EditorShell({ initial, snapshot, context }: Props) {
               />
             </div>
           </section>
+          </>}
 
           {state.snapshot.some(b => !FREE_BLOCK_TYPES.has(b.type)) && (
             <section className="mt-6">

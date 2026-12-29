@@ -59,9 +59,9 @@ interface WhatsAppProps extends ChannelProps {
   /** Texto pre-cargado en el chat. Fijo: saltea el selector de mensajes. */
   message?: string
   /**
-   * Datos del lead/contacto del otro lado del chat. Pasarlo activa el selector
-   * de mensajes predeterminados de la org (si hay alguno cargado): en vez de
-   * abrir WhatsApp vacío, el agente elige el texto y sale escrito.
+   * Datos del lead/contacto del otro lado del chat. Pasarlo activa el cuadro de
+   * mensaje: el agente elige uno de los predeterminados de la org, lo edita si
+   * quiere (o escribe uno propio) y el chat se abre con el texto ya escrito.
    */
   templateContext?: WhatsAppTemplateContext
   /** Etiqueta del boton (ej. el `button_label` configurable de un bloque de landing). Default: "WhatsApp". */
@@ -88,9 +88,11 @@ export function WhatsAppButton({ phone, message, templateContext, onClick, iconO
     return <button type="button" disabled className={cn(cls, OFF)} aria-label="WhatsApp">{content}</button>
   }
 
-  // Un `message` explícito manda; sin plantillas cargadas (o sin contexto) el
-  // botón se comporta como siempre: link directo al chat vacío.
-  const usePicker = !message && !!templateContext && templates.length > 0
+  // Un `message` explícito manda. Con contexto (lead/contacto del CRM) siempre
+  // se pasa por el cuadro de mensaje: el agente elige uno predeterminado, lo
+  // edita o escribe el suyo, y recién ahí se abre el chat. Sin contexto (landings,
+  // portales públicos) queda el link directo.
+  const usePicker = !message && !!templateContext
   if (usePicker) {
     return (
       <>

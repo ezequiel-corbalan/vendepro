@@ -88,6 +88,16 @@ export function htmlToText(html: string): string {
   return combined.slice(0, MAX_TEXT_CHARS)
 }
 
+/** Foto de portada que el portal declara para compartir (`og:image`). Sólo https. */
+export function ogImage(html: string): string | null {
+  for (const tag of html.match(/<meta\b[^>]*>/gi) ?? []) {
+    if (!/(?:property|name)=["']og:image(?::secure_url)?["']/i.test(tag)) continue
+    const url = decodeEntities(/content=["']([^"']+)["']/i.exec(tag)?.[1] ?? '').trim()
+    if (/^https:\/\/\S+$/i.test(url)) return url
+  }
+  return null
+}
+
 export class HttpListingPageFetcher implements ListingPageFetcher {
   async fetchText(url: string): Promise<ListingPageFetchResult> {
     const controller = new AbortController()
@@ -122,7 +132,7 @@ export class HttpListingPageFetcher implements ListingPageFetcher {
         return { status: 'blocked', text: '', httpStatus: res.status }
       }
 
-      return { status: 'ok', text: htmlToText(html), httpStatus: res.status }
+      return { status: 'ok', text: htmlToText(html), httpStatus: res.status, imageUrl: ogImage(html) }
     } catch (e) {
       console.error(`[listing-fetch] sin respuesta de ${url}:`, e)
       return { status: 'unreachable', text: '', httpStatus: null }

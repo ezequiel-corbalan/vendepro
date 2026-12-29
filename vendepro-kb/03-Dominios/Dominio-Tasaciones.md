@@ -6,6 +6,7 @@ El producto estrella de VendéPro. Cada tasación es un documento técnico-comer
 
 ```
 crear tasación → llenar ficha (datos físicos) → cargar comparables (Zonaprop)
+              → "Sugerir con IA" completa los 3 precios + justificación ([[API-ai]], 2026-09-09)
               → ajustar bloques → publicar (genera public_slug)
               → generar PDF (CF Browser Rendering) → enviar al cliente
 ```
@@ -37,18 +38,49 @@ Seeds: 4 system templates en migration `018_appraisal_templates_seed.sql`.
 Comparables de Zonaprop dentro de una tasación: dirección, áreas, precio, días en mercado, vistas/día.
 
 ### `AppraisalPdf`
-PDF cacheado por `content_hash` con `r2_key` + `expires_at`. Si una request pide PDF con hash idéntico, retorna el cacheado.
+PDF cacheado por `content_hash` con `r2_key` + `expires_at`. El hash cubre todo lo que se imprime más `PDF_RENDER_VERSION`: hay que subirla si cambia el diseño impreso (los PDF se regeneran al pedirlos y cuentan en la cuota mensual). Si una request pide PDF con hash idéntico, retorna el cacheado.
 
 ### `FichaTasacion` — `domain/entities/ficha-tasacion.ts`
 Ficha completa y detallada que llena el agente en la visita: piso, ascensores, antigüedad, condición, ambientes con dimensiones, amenities, expensas, ABL, AySA, etc. (~40 campos).
 
 Se vincula a Appraisal vía `appraisal_id` o vive independiente.
 
+## Tasaciones de alquiler (dic-2026)
+
+Mismo módulo, no uno aparte: `Appraisal` suma `operation_type` (`venta` | `alquiler`), `currency` (`USD` | `ARS`) y `rental_json`. Los defaults reproducen lo anterior, así que **venta no cambia**. No confundir con `api-rentals` (contratos).
+
+**Datos propios** (`AppraisalRentalData`, `domain/value-objects/appraisal-rental-data.ts`): unidad, ambientes, baños, pesos de superficie, días de prueba, día de revisión, índice y frecuencia de ajuste, plazo, honorarios, expensas, mínimo para negociar, textos propios.
+
+**Reglas**
+- La matemática la hace el código (`domain/rules/rental-appraisal-math.ts`, con copia en `frontend/src/lib/`), nunca la IA. Honorarios = valor × meses × %.
+- El valor por m² es **siempre por m² cubierto**, sin expensas, y no se guarda: se calcula al mostrar.
+- Promedio y comparación recién con 3 avisos en la misma moneda. No se convierte de moneda.
+- Sin metros cubiertos no hay superficie ponderada.
+- Si falta un dato, la fila o tarjeta no sale. Nunca se publica un hueco.
+- La respuesta pública lleva sólo el nombre del destinatario, y el mínimo para negociar sólo si el asesor lo activa.
+- La matrícula va en la plantilla con el titular adelante ("Nombre · Corredora matriculada N° …"): sale bajo el nombre del asesor sólo si es esa persona.
+
+**Qué se completa solo** (`wizard/rental/use-rental-autofill.ts`, `lib/rental-appraisal-texts.ts`)
+
+| Dato | De dónde sale |
+|---|---|
+| Plantilla | La de la organización; si no hay, la de sistema |
+| Ajuste, plazo, honorarios, días, tareas | `defaults` del bloque `rental_conditions` |
+| Metros, ambientes, baños, cochera, expensas, foto | Propiedad del CRM |
+| Lo mismo + destinatario | Ficha que completó el propietario, si el lead tiene una |
+| Avisos | Links o capturas en lote, leídos con IA ([[API-ai]]) |
+| "Por qué este valor", lectura, fuente, destinatario | Redactados por código con los datos; se pueden reescribir |
+
+Ojo: baños, m² cubiertos, cocheras, antigüedad y expensas de `properties` (migración 038) hoy no los carga ninguna pantalla del CRM.
+
+**Plantillas**: `sys-appraisal-alquiler-v1` (migración 067) es genérica, sin cifras de nadie. Los honorarios, métricas y datos de cada inmobiliaria van en su propia plantilla, **nunca en el repo, que es público**.
+
 ## Value objects
 
 - `AppraisalBlockType` (`domain/value-objects/appraisal-block-type.ts`)
   - **Estructurales**: cover, proposal_commercial, services_grid, market_stats, funnel_chart, methodology, notary_charts
   - **Dinámicos**: property_data, swot, zone_map, comparables_list, price_projection, work_conditions
+  - **Alquiler**: rental_value, rental_strategy, rental_metrics, rental_conditions, numbered_steps. Además cover, property_data, comparables_list y services_grid se dibujan distinto en alquiler.
   - **Web-only**: video_gallery, extra_media, cta_whatsapp, agent_contact_card
 - `AppraisalBindingMode` — `system | org-static | org-variable | tasacion | default-override`
 - Schemas Zod por tipo en `domain/value-objects/appraisal-block-schemas.ts`
@@ -123,3 +155,48 @@ Según memoria del proyecto: **creación de tasaciones es desktop-first**, **lan
 - [[Dominio-Propiedades]] — la tasación puede convertirse en captación
 - [[Dominio-Usuarios-Org]] — `org_variables` se usan en templates
 - [[Frontend-editor-tasaciones]]
+
+## Carga exprés (17-dic-2026, rama sin mergear)
+
+`/tasaciones/nueva` abre con **todo en una pantalla**, para venta y alquiler. "Paso a paso" sigue a un clic y comparte lo cargado (`WizardShell`, `wizard/express/`). Acepta `?property_id=`, `?lead_id=` y `?template=`. Editar una tasación guardada usa los pasos de siempre.
+
+- **Comparables propios**: `GET /appraisals/crm-comparables` une `sold_properties` con las propiedades del CRM en etapa `vendida` y las ordena en `domain/rules/crm-comparables.ts` (barrio, superficie, ambientes, fecha; descarta otro tipo y más de 50% de diferencia de metros). En alquiler, propiedades publicadas, reservadas o alquiladas. Siempre por `org_id`.
+- **Cierre real sólo con dato cargado**: sale de `properties.sold_price` / `sold_date`. Una vendida sin precio de venta entra como publicación. Antes se usaba el precio publicado como cierre y `updated_at` como fecha.
+- **Dirección aproximada** en el informe ("Calle al 2500"): la altura exacta de una operación ajena no se publica.
+- **Links juntos** (`shared/ListingIntake.tsx`): portales y `/propiedades/<id>` de este CRM en la misma caja. El link interno no se guarda.
+- **Precios**: USD/m², mediana y valor base los calcula el código (`lib/sale-appraisal-math.ts`, misma regla que `suggest-appraisal-pricing.ts`). Si la IA no responde, se propone sólo el valor sugerido.
+- **FODA**: `POST /draft-appraisal-swot` (api-ai) redacta desde las notas de la visita. No pisa lo que escribió el asesor y descarta ítems con huecos.
+- **Publicar** queda frenado si falta dirección, precio sugerido o datos en un comparable.
+
+Las plantillas de venta anteriores siguen con sus límites (indicadores sin valor con guiones, misma lista en "publicados" y "vendidos", comparables sin foto): no se tocaron para no cambiar informes ya enviados. El diseño para imprimir los resuelve.
+
+## Informe de venta para imprimir (17-dic-2026, rama sin mergear)
+
+Dos plantillas de sistema (migración 068), genéricas y sin cifras. "Una hoja" se sacó como plantilla el 21-dic-2026 por pedido de Gastón; el diseño (`layout: 'sheet'` en la portada) sigue en el código:
+
+| Plantilla | Uso | Páginas |
+|---|---|---|
+| `sys-appraisal-venta-completa-v1` | Reunión con el propietario; el precio va casi al final | hasta 12, más si hay muchos comparables |
+| `sys-appraisal-venta-directa-v1` | WhatsApp o mail; empieza por el precio | 6 |
+
+- **Se activa por bloque** con `data.layout`: `report` (hojas A4) o `sheet` (todo en una hoja). Son los mismos tipos de bloque de siempre. Sin `layout`, el bloque se dibuja como antes. Despacho en `renderer/blocks/sale/index.tsx`; cuentas en `lib/sale-report.ts`.
+- **Una página sin datos no sale** (`block-completeness.ts`): mercado, vistas, historia, zona y honorarios dependen de lo que cargue cada inmobiliaria en su copia.
+- **Cierre**: una venta sin precio de cierre dice "Cierre no informado" y no entra en la mediana de vendidas. Medianas y promedios, desde 2 casos.
+- **Zona**: los USD/m² del portal no se comparan con los de la propiedad, porque el portal divide por metros totales y la tasación por ponderados.
+- **Asesor**: aparece en estos informes. En las ventas con diseño anterior sigue sin aparecer.
+- **Plantillas anteriores ocultas** (21-dic-2026): la 068 pone `active = 0` a Casa, Departamento, Terreno, Corporativo, Light y Demo. No se borran: las tasaciones guardan su copia. Para volver a ofrecer una, `active = 1` (no hay botón).
+- **Sin duplicados al elegir**: si la inmobiliaria tiene una copia (`parent_template_id`), la de sistema no aparece en los selectores (`withoutReplacedSystem`); en Configuración → Plantillas se ven las dos.
+- **Modelo**: queda elegida la última que usó la persona; si no, la primera propia (Completa); si no, la primera de sistema.
+- **Carga exprés**: con estas plantillas suma foto de portada y, si la plantilla tiene `zone_map`, los valores de la zona.
+
+## Extensión de Chrome "Sumar a la tasación" (21-dic-2026, rama sin mergear)
+
+Carpeta `vendepro-extension/` (Manifest V3, sin build). Resuelve que los portales bloquean la lectura desde el worker: el aviso se abre en el Chrome del usuario.
+
+- **Circuito**: la caja de links (`ListingIntake`) pregunta por `postMessage` si la extensión está (`shared/listing-extension.ts`). Si está, `bridge.js` pasa el pedido a `background.js`, que abre el aviso en una pestaña de fondo, lee texto, datos estructurados y foto (`og:image`), y la cierra. La página manda eso a `POST /extract-comparable-url` como `pageText` y `pageImageUrl`, y el caso de uso no baja la página.
+- **Sin extensión** todo sigue como antes (lo baja el worker; si bloquea, captura).
+- **Lista de portales**: la misma del backend, repetida en `manifest.json` y `background.js`. Un test de core falla si dejan de coincidir. El backend la valida igual aunque el texto venga de la extensión.
+- **Verificación del portal**: si la página trae menos de 400 caracteres, la pestaña pasa adelante y se esperan 30 s a que la persona la resuelva. Un 403/429 o 404/410 se informa sin pasar por la IA.
+- **Instalación**: manual ("Cargar descomprimida"), ver `vendepro-extension/README.md`. No está en la Chrome Web Store.
+- **No cubre**: el wizard de reportes (`reportes/nuevo`), que llama al endpoint por su cuenta; celular; captura de pantalla del aviso.
+- **Probado** (Chrome 159, perfil temporal): Zonaprop devuelve aviso y foto en ~5 s; Argenprop pidió verificación en ese perfil.

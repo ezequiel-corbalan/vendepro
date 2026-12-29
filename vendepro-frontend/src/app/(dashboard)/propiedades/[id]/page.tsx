@@ -19,7 +19,10 @@ import { VisitFormsSection } from '@/components/properties/VisitFormsSection'
 import { InterestedLeadsSection } from '@/components/properties/InterestedLeadsSection'
 import AuthorizationWidget from '@/components/properties/AuthorizationWidget'
 import PriceHistoryWidget from '@/components/properties/PriceHistoryWidget'
+import IncomeWidget from '@/components/properties/IncomeWidget'
 import DocChecklistWidget from '@/components/properties/DocChecklistWidget'
+import DocPortalCard from '@/components/properties/DocPortalCard'
+import ReservationCard from '@/components/properties/ReservationCard'
 import ReportsListWidget from '@/components/properties/ReportsListWidget'
 import { getPropertySource } from '@/lib/crm-config'
 import { PropertyStageBadge } from '@/components/ui/PropertyStageBadge'
@@ -164,13 +167,56 @@ export default function PropiedadDetailPage() {
         />
       </div>
 
+      {/* El ingreso aparece cuando la operación ya se cerró: antes de eso no hay
+          nada que cargar y la tarjeta sería ruido en la ficha. */}
+      {(stage === 'vendida' || property.commission_amount != null) && (
+        <div className="mb-6">
+          <IncomeWidget
+            propertyId={id}
+            soldPrice={property.sold_price ?? null}
+            soldDate={property.sold_date ?? null}
+            commissionAmount={property.commission_amount ?? null}
+            commissionCurrency={property.commission_currency ?? null}
+            commissionUsdRate={property.commission_usd_rate ?? null}
+            honorariosPct={property.honorarios_pct ?? null}
+            onSaved={() => {
+              apiFetch('properties', `/properties/${id}`)
+                .then(r => r.json() as any)
+                .then((d: any) => { if (!d?.error) setProperty(d) })
+                .catch(() => {})
+            }}
+          />
+        </div>
+      )}
+
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
-        <DocChecklistWidget
-          propertyId={id}
-          docStatusJson={property.doc_status_json || null}
-          capturedAt={property.created_at || null}
-        />
-        <ReportsListWidget propertyId={id} />
+        <div className="space-y-6">
+          <DocPortalCard
+            propertyId={id}
+            propertyType={property.property_type || null}
+            operationType={property.operation_type || null}
+            ownerName={property.owner_name || null}
+            ownerPhone={property.owner_phone || null}
+          />
+          <DocChecklistWidget
+            propertyId={id}
+            docStatusJson={property.doc_status_json || null}
+            capturedAt={property.created_at || null}
+          />
+        </div>
+        <div className="space-y-6">
+          <ReservationCard
+            propertyId={id}
+            propertyAddress={property.address || ''}
+            onPropertyChanged={() => {
+              apiFetch('properties', `/properties/${id}`)
+                .then(r => r.json() as any)
+                .then((d: any) => { if (!d?.error) setProperty(d) })
+                .catch(() => {})
+            }}
+          />
+          <ReportsListWidget propertyId={id} />
+        </div>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -287,7 +333,7 @@ export default function PropiedadDetailPage() {
       <div className="mt-6">
         <VisitFormsSection propertyId={id} refreshKey={visitRefreshKey} />
 
-        <InterestedLeadsSection propertyId={id} />
+        <InterestedLeadsSection propertyId={id} propertyAddress={property?.address} propertyLink={property?.listing_url} />
       </div>
 
       {showGenerate && (

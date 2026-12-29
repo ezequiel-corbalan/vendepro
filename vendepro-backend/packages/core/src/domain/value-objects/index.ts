@@ -9,6 +9,10 @@ export type { Currency } from './money'
 export { Email } from './email'
 export { ANALYTICS_PERIODS, parseAnalyticsPeriod, periodStartDate } from './analytics-period'
 export type { AnalyticsPeriod } from './analytics-period'
+export { MARKETING_PERIODS, parseMarketingPeriod, marketingPeriodRanges, periodDelta } from './marketing-period'
+export type { MarketingPeriod, DateRange, MarketingPeriodRanges } from './marketing-period'
+export { CAMPAIGN_GOALS, isCampaignGoal, goalForPipeline, splitCampaignsByGoal } from './campaign-goal'
+export type { CampaignGoal, CampaignWithGoal, SplitCampaignsResult } from './campaign-goal'
 export { LandingStatus, LANDING_STATUSES } from './landing-status'
 export type { LandingStatusValue } from './landing-status'
 export { LandingSlug, generateSlugSuffix, SLUG_SUFFIX_ALPHABET } from './landing-slug'
@@ -77,3 +81,13 @@ export {
   enabledModules,
 } from './org-modules'
 export type { OrgPlan, OrgModule, ModuleDefinition } from './org-modules'
+
+// Tasaciones de alquiler
+export {
+  APPRAISAL_OPERATION_TYPES, APPRAISAL_CURRENCIES, RENTAL_DEFAULTS,
+  isOperationType, isCurrency, defaultCurrencyFor, sanitizeRentalData,
+} from './appraisal-rental-data'
+export type {
+  AppraisalOperationType, AppraisalCurrency, AppraisalRentalData,
+  RentalSurfaceWeights, RentalWhyPoint,
+} from './appraisal-rental-data'

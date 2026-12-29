@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { HttpListingPageFetcher, htmlToText } from '../../src/services/http-listing-page-fetcher'
+import { HttpListingPageFetcher, htmlToText, ogImage } from '../../src/services/http-listing-page-fetcher'
 
 const res = (status: number, body = '') => ({
   ok: status >= 200 && status < 300,
@@ -8,6 +8,19 @@ const res = (status: number, body = '') => ({
 })
 
 beforeEach(() => vi.restoreAllMocks())
+
+describe('ogImage', () => {
+  it('toma la foto que declara el portal, en cualquier orden de atributos', () => {
+    expect(ogImage('<meta property="og:image" content="https://img.test/a.jpg?w=1&amp;h=2">')).toBe('https://img.test/a.jpg?w=1&h=2')
+    expect(ogImage('<meta content="https://img.test/b.jpg" property="og:image"/>')).toBe('https://img.test/b.jpg')
+  })
+
+  it('sin foto, o con una dirección que no es https, devuelve null', () => {
+    expect(ogImage('<meta property="og:title" content="Depto">')).toBeNull()
+    expect(ogImage('<meta property="og:image" content="javascript:alert(1)">')).toBeNull()
+    expect(ogImage('<meta property="og:image" content="/a.jpg">')).toBeNull()
+  })
+})
 
 describe('htmlToText', () => {
   it('deja el texto visible y tira scripts, estilos y tags', () => {

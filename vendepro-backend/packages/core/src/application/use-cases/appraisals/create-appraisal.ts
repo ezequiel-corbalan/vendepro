@@ -8,6 +8,10 @@ import {
   type AppraisalWorkConditionsBlock,
 } from '../../../domain/entities/appraisal'
 import { ValidationError } from '../../../domain/errors/validation-error'
+import {
+  defaultCurrencyFor, isCurrency, isOperationType, sanitizeRentalData,
+  type AppraisalCurrency, type AppraisalOperationType,
+} from '../../../domain/value-objects/appraisal-rental-data'
 
 export interface CreateAppraisalInput {
   org_id: string
@@ -29,6 +33,12 @@ export interface CreateAppraisalInput {
   test_price?: number | null
   expected_close_price?: number | null
   usd_per_m2?: number | null
+  /** 'venta' (default) | 'alquiler'. Define moneda, plantillas y campos. */
+  operation_type?: AppraisalOperationType
+  currency?: AppraisalCurrency
+  /** Datos propios del alquiler; se sanean y sólo se guardan en alquiler. */
+  rental?: unknown
+  contact_name?: string | null
   lead_id?: string | null
   property_id?: string | null
   proposal?: AppraisalProposalBlock | null
@@ -53,6 +63,9 @@ export class CreateAppraisalUseCase {
 
   async execute(input: CreateAppraisalInput): Promise<{ id: string; status: string }> {
     const id = this.idGen.generate()
+    const operation_type: AppraisalOperationType = isOperationType(input.operation_type) ? input.operation_type : 'venta'
+    const currency: AppraisalCurrency = isCurrency(input.currency) ? input.currency : defaultCurrencyFor(operation_type)
+    const isRental = operation_type === 'alquiler'
 
     let template_snapshot_json: unknown = null
     let template_synced_at: string | null = null
@@ -60,6 +73,9 @@ export class CreateAppraisalUseCase {
       const tpl = await this.templateRepo.findById(input.template_id)
       if (!tpl) throw new ValidationError('Template no encontrado')
       if (tpl.org_id !== null && tpl.org_id !== input.org_id) throw new ValidationError('Template pertenece a otra org')
+      if ((tpl.operation_type ?? 'venta') !== operation_type) {
+        throw new ValidationError(`La plantilla es de ${tpl.operation_type ?? 'venta'} y la tasación es de ${operation_type}`)
+      }
       template_snapshot_json = tpl.blocks
       template_synced_at = new Date().toISOString()
     } else if (input.template_snapshot_json !== undefined && input.template_snapshot_json !== null) {
@@ -103,8 +119,14 @@ export class CreateAppraisalUseCase {
       publication_analysis: input.publication_analysis ?? null,
       suggested_price: input.suggested_price ?? null,
       test_price: input.test_price ?? null,
-      expected_close_price: input.expected_close_price ?? null,
-      usd_per_m2: input.usd_per_m2 ?? null,
+      // En alquiler no existe precio de cierre, y el valor por m² no se guarda
+      // (no son dólares): se calcula al mostrar.
+      expected_close_price: isRental ? null : (input.expected_close_price ?? null),
+      usd_per_m2: isRental ? null : (input.usd_per_m2 ?? null),
+      operation_type,
+      currency,
+      rental: isRental ? sanitizeRentalData(input.rental) : null,
+      contact_name: input.contact_name ?? null,
       agent_id: input.agent_id,
       lead_id: input.lead_id ?? null,
       status: 'draft',

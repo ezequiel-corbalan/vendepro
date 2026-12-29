@@ -1,4 +1,5 @@
 import { apiFetch } from '@/lib/api'
+import { hasListingExtension, readListingInBrowser } from './listing-extension'
 
 export interface ExtractedComparable {
   address: string | null
@@ -10,6 +11,14 @@ export interface ExtractedComparable {
   days_on_market: number | null
   views_per_day: number | null
   age: number | null
+  // Sólo al leer un aviso de alquiler:
+  currency?: 'ARS' | 'USD' | null
+  expenses?: number | null
+  rooms?: number | null
+  bathrooms?: number | null
+  parking?: number | null
+  details?: string | null
+  image_url?: string | null
 }
 
 /**
@@ -50,15 +59,38 @@ export function clipboardImageFromEvent(e: ClipboardEvent | React.ClipboardEvent
  * Llama al endpoint /extract-comparable de api-ai con la imagen en base64
  * y devuelve los campos detectados (cualquiera puede ser null).
  */
-export async function extractComparableFromImage(file: File): Promise<ExtractedComparable> {
+export async function extractComparableFromImage(file: File, operation?: 'venta' | 'alquiler'): Promise<ExtractedComparable> {
   const { base64, mimeType } = await fileToBase64(file)
   const res = await apiFetch('ai', '/extract-comparable', {
     method: 'POST',
-    body: JSON.stringify({ imageBase64: base64, mimeType }),
+    body: JSON.stringify({ imageBase64: base64, mimeType, ...(operation === 'alquiler' ? { operation } : {}) }),
   })
   if (!res.ok) {
     const err = (await res.json().catch(() => ({}))) as any
     throw new Error(err?.error ?? 'No se pudo extraer la información')
+  }
+  const data = (await res.json()) as { fields: ExtractedComparable }
+  return data.fields ?? {}
+}
+
+/**
+ * Lee un aviso a partir de su link (`/extract-comparable-url`). Con la extensión
+ * de Chrome instalada, el aviso se abre en el navegador del usuario; sin ella lo
+ * baja el servidor, y si el portal lo bloquea el error lo dice para pasar a la captura.
+ */
+export async function extractComparableFromUrl(url: string, operation?: 'venta' | 'alquiler'): Promise<ExtractedComparable> {
+  const page = (await hasListingExtension()) ? await readListingInBrowser(url) : null
+  const res = await apiFetch('ai', '/extract-comparable-url', {
+    method: 'POST',
+    body: JSON.stringify({
+      url,
+      ...(operation === 'alquiler' ? { operation } : {}),
+      ...(page ? { pageText: page.text, pageImageUrl: page.imageUrl } : {}),
+    }),
+  })
+  if (!res.ok) {
+    const err = (await res.json().catch(() => ({}))) as any
+    throw new Error(err?.error ?? 'No se pudo leer el aviso')
   }
   const data = (await res.json()) as { fields: ExtractedComparable }
   return data.fields ?? {}

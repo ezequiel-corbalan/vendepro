@@ -4,12 +4,8 @@ import { PropertySelector } from '@/components/ui/PropertySelector'
 import { LeadSelector, type LeadOption } from '@/components/ui/LeadSelector'
 import { Field, Input, Select } from '@/components/ui/Input'
 import { apiFetch } from '@/lib/api'
-import {
-  calcWeightedArea,
-  DEFAULT_SURFACE_WEIGHTS,
-  isValidWeights,
-  type SurfaceWeights,
-} from '@/lib/surface-weights'
+import { calcWeightedArea, type SurfaceWeights } from '@/lib/surface-weights'
+import { useOrgSurfaceWeights } from '@/lib/use-surface-weights'
 import type { WizardState } from '../use-wizard-form'
 
 const PROPERTY_TYPES = ['departamento', 'casa', 'ph', 'local', 'terreno', 'oficina', 'otro']
@@ -21,6 +17,13 @@ interface Props {
   onPatchProperty: (patch: Partial<WizardState['property']>) => void
   onSetPropertyId: (id: string | null) => void
   onSetLead: (id: string | null) => void
+  /**
+   * Pesos propios de la tasación (alquiler). Si vienen, reemplazan a los de la
+   * organización para calcular la superficie ponderada.
+   */
+  weightsOverride?: SurfaceWeights
+  /** Campos extra debajo del formulario (datos de alquiler). */
+  children?: React.ReactNode
 }
 
 export function StepProperty({
@@ -30,15 +33,12 @@ export function StepProperty({
   onPatchProperty,
   onSetPropertyId,
   onSetLead,
+  weightsOverride,
+  children,
 }: Props) {
-  const [weights, setWeights] = useState<SurfaceWeights>(DEFAULT_SURFACE_WEIGHTS)
+  const orgWeights = useOrgSurfaceWeights()
+  const weights = weightsOverride ?? orgWeights
   const [selectedLead, setSelectedLead] = useState<LeadOption | null>(null)
-
-  useEffect(() => {
-    apiFetch('admin', '/org-settings').then(r => r.json() as Promise<any>).then(d => {
-      if (isValidWeights(d.surface_weights)) setWeights(d.surface_weights)
-    }).catch(() => { /* fallback al default */ })
-  }, [])
 
   // Si llegamos al step con un leadId pre-existente pero sin info cargada,
   // hidratamos el display del selector con los datos del lead.
@@ -63,7 +63,10 @@ export function StepProperty({
       .catch(() => { /* no-op */ })
   }, [leadId]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const computedWeighted = calcWeightedArea(
+  // En alquiler, sin los metros cubiertos no hay ponderada: contar todo como
+  // descubierto daría un número equivocado que terminaría en el informe.
+  const missingCovered = !!weightsOverride && !property.covered_area
+  const computedWeighted = missingCovered ? null : calcWeightedArea(
     property.covered_area,
     property.semi_area,
     property.total_area,
@@ -73,10 +76,10 @@ export function StepProperty({
   // Mantener sincronizado el valor calculado con el campo persistido.
   // Solo actualizamos si difiere — evita ciclos infinitos en re-renders.
   useEffect(() => {
-    if (computedWeighted !== null && computedWeighted !== property.weighted_area) {
+    if ((computedWeighted !== null || missingCovered) && computedWeighted !== (property.weighted_area ?? null)) {
       onPatchProperty({ weighted_area: computedWeighted })
     }
-  }, [computedWeighted])
+  }, [computedWeighted, missingCovered])
 
   const selectedValue = propertyId
     ? {
@@ -212,7 +215,7 @@ export function StepProperty({
         {/* Weighted area — auto-calculado */}
         <Field
           label="Sup. ponderada (m²) · auto"
-          hint={`Pesos: cubierta ${Math.round(weights.covered * 100)}% / semi ${Math.round(weights.semi * 100)}% / descubierta ${Math.round(weights.uncovered * 100)}%. Editalos en Configuración.`}
+          hint={`Pesos: cubierta ${Math.round(weights.covered * 100)}% / semi ${Math.round(weights.semi * 100)}% / descubierta ${Math.round(weights.uncovered * 100)}%. ${weightsOverride ? 'Los cambiás más abajo.' : 'Editalos en Configuración.'}`}
         >
           <div
             className="flex h-[42px] items-center rounded-control border border-primary/20 bg-primary/5 px-3 text-sm font-semibold text-primary"
@@ -237,6 +240,7 @@ export function StepProperty({
           />
         </Field>
       </div>
+      {children}
     </div>
   )
 }

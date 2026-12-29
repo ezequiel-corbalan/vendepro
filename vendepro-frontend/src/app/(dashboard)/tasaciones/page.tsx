@@ -12,6 +12,7 @@ import { PageHeader } from '@/components/ui/PageHeader'
 import { Card } from '@/components/ui/Card'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { Heading, Text } from '@/components/ui/Typography'
+import { Badge } from '@/components/ui/Badge'
 import { StatusBadge } from '@/components/ui/StatusBadge'
 import { getAppraisalStatus } from '@/lib/crm-config'
 import { FichaLinkSection } from '@/components/fichas/FichaLinkSection'
@@ -120,10 +121,16 @@ export default function TasacionesPage() {
                   <div className="flex items-center gap-2 flex-wrap">
                     <Heading level={4} className="truncate">{a.property_address}</Heading>
                     <StatusBadge label={st.label} color={st.color} />
+                    {a.operation_type === 'alquiler' && <Badge tone="info">Alquiler</Badge>}
                   </div>
                   <div className="flex items-center gap-3 mt-1 text-xs sm:text-sm text-gray-500">
                     <span className="flex items-center gap-1"><MapPin className="w-3 h-3" /> {a.neighborhood}</span>
-                    {a.suggested_price && <span className="font-medium text-primary">USD {Number(a.suggested_price).toLocaleString('es-AR')}</span>}
+                    {a.suggested_price && (
+                      <span className="font-medium text-primary">
+                        {a.currency === 'ARS' ? '$' : 'USD'} {Number(a.suggested_price).toLocaleString('es-AR')}
+                        {a.operation_type === 'alquiler' && ' por mes'}
+                      </span>
+                    )}
                     <span>{formatDate(a.created_at)}</span>
                   </div>
                   {a.agent_name && <Text size="xs" className="text-gray-400 mt-1">Agente: {a.agent_name}</Text>}
