@@ -10,6 +10,7 @@ import {
 } from '@/lib/rental-appraisal-texts'
 import type { AppraisalCurrency, AppraisalRentalData } from '../../renderer/types'
 import type { WizardState } from '../use-wizard-form'
+import { priceError } from '@/lib/appraisal-validation'
 import { NumField, TextField, AreaField, AutoText, LinesField, MoreFields } from './fields'
 
 interface Props {
@@ -94,11 +95,11 @@ export function RentalValueFields({
             </Field>
           )}
           <NumField
-            label={`Valor recomendado (${symbol})`} hint={marketHint}
+            label={`Valor recomendado (${symbol})`} hint={marketHint} error={priceError(details.suggested_price)}
             value={details.suggested_price} onChange={(v) => onPatchDetails({ suggested_price: v ?? null })}
           />
           <NumField
-            label={`Valor de prueba (${symbol})`} hint="Opcional. Con el que se sale a publicar."
+            label={`Valor de prueba (${symbol})`} hint="Opcional. Con el que se sale a publicar." error={priceError(details.test_price)}
             value={details.test_price} onChange={(v) => onPatchDetails({ test_price: v ?? null })}
           />
         </div>
@@ -211,7 +212,7 @@ export function RentalValueFields({
 
       <MoreFields title="Otros datos (opcional)" summary="Mínimo para negociar, tareas antes de publicar y fuente de los avisos.">
         <div className={G3}>
-          <NumField label={`Mínimo para negociar (${symbol})`} value={rental.min_price} onChange={(min_price) => onPatchRental({ min_price })} />
+          <NumField label={`Mínimo para negociar (${symbol})`} error={priceError(rental.min_price)} value={rental.min_price} onChange={(min_price) => onPatchRental({ min_price })} />
           <LinesField label="Antes de publicar" value={rental.pre_publication_tasks} onChange={(pre_publication_tasks) => onPatchRental({ pre_publication_tasks })} />
           <TextField
             label="Fuente de los avisos" placeholder={autoComparablesSource(textInput) ?? 'Ej.: Zonaprop, diciembre de 2026'}

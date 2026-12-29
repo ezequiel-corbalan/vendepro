@@ -59,7 +59,7 @@ export function CrmSuggestions({ query, selected, onAdd, onRemove }: Props) {
           {venta ? 'Vendidas parecidas que ya tenés' : 'Alquileres parecidos que ya tenés'}
         </Text>
         <Text size="sm" tone="muted">
-          {venta ? 'Ordenadas por barrio, metros y fecha. Tildá las que sirvan' : 'Ordenados por barrio y metros. Tildá los que sirvan'}
+          {venta ? 'Ventas cerradas, ordenadas por barrio, metros y fecha. Si falta el precio de cierre se ve el publicado. Tildá las que sirvan' : 'Ordenados por barrio y metros. Tildá los que sirvan'}
           {'; en el informe la dirección sale sin la altura exacta.'}
         </Text>
       </div>
@@ -83,7 +83,7 @@ export function CrmSuggestions({ query, selected, onAdd, onRemove }: Props) {
               <li key={ref} className="flex min-h-11 items-center gap-3 py-2">
                 <Checkbox
                   checked={selected.includes(ref)} aria-label={`Sumar ${title}`}
-                  onChange={(on) => (on ? onAdd(rowFromCrm(c, operation)) : onRemove(ref))}
+                  onChange={(on) => (on ? onAdd(rowFromCrm(c, operation, venta)) : onRemove(ref))}
                 />
                 <div className="min-w-0 flex-1">
                   <Text size="sm" weight="medium" className="truncate">{title}</Text>
@@ -91,7 +91,11 @@ export function CrmSuggestions({ query, selected, onAdd, onRemove }: Props) {
                 </div>
                 <div className="shrink-0 text-right">
                   <Text size="sm" weight="semibold">{formatMoney(closed ? c.closing_price_usd : c.price, c.currency)}</Text>
-                  <Badge tone={closed ? 'success' : 'neutral'}>{closed ? 'Cierre' : 'Publicado'}</Badge>
+                  {/* En venta la lista sólo trae operaciones cerradas: si falta
+                      el cierre, el precio que se ve es el publicado. */}
+                  <Badge tone={closed ? 'success' : venta ? 'warning' : 'neutral'}>
+                    {closed ? 'Cierre' : venta ? 'Vendida · sin cierre cargado' : 'Publicado'}
+                  </Badge>
                 </div>
               </li>
             )

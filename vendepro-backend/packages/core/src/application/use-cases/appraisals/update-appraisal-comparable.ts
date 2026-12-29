@@ -1,5 +1,6 @@
 import type { AppraisalRepository } from '../../ports/repositories/appraisal-repository'
 import type { AppraisalComparableKind } from '../../../domain/entities/appraisal'
+import { assertComparableNumbers } from '../../../domain/rules/appraisal-numbers'
 
 export interface UpdateAppraisalComparableInput {
   id: string
@@ -29,6 +30,7 @@ export class UpdateAppraisalComparableUseCase {
   async execute(input: UpdateAppraisalComparableInput): Promise<void> {
     if (!input.id) throw new Error('id is required')
     const patch = { ...input.patch }
+    assertComparableNumbers(patch)
     if (patch.kind && !VALID_KINDS.includes(patch.kind)) {
       throw new Error(`kind inválido: ${patch.kind}`)
     }

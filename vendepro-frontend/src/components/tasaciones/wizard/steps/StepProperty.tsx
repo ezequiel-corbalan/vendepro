@@ -5,6 +5,7 @@ import { LeadSelector, type LeadOption } from '@/components/ui/LeadSelector'
 import { Field, Input, Select } from '@/components/ui/Input'
 import { apiFetch } from '@/lib/api'
 import { calcWeightedArea, type SurfaceWeights } from '@/lib/surface-weights'
+import { surfaceErrors } from '@/lib/appraisal-validation'
 import { useOrgSurfaceWeights } from '@/lib/use-surface-weights'
 import type { WizardState } from '../use-wizard-form'
 
@@ -66,7 +67,10 @@ export function StepProperty({
   // En alquiler, sin los metros cubiertos no hay ponderada: contar todo como
   // descubierto daría un número equivocado que terminaría en el informe.
   const missingCovered = !!weightsOverride && !property.covered_area
-  const computedWeighted = missingCovered ? null : calcWeightedArea(
+  // Con metros negativos o que no cierran no hay ponderada que valga.
+  const errors = surfaceErrors(property)
+  const invalid = Object.keys(errors).length > 0
+  const computedWeighted = missingCovered || invalid ? null : calcWeightedArea(
     property.covered_area,
     property.semi_area,
     property.total_area,
@@ -76,10 +80,10 @@ export function StepProperty({
   // Mantener sincronizado el valor calculado con el campo persistido.
   // Solo actualizamos si difiere — evita ciclos infinitos en re-renders.
   useEffect(() => {
-    if ((computedWeighted !== null || missingCovered) && computedWeighted !== (property.weighted_area ?? null)) {
+    if ((computedWeighted !== null || missingCovered || invalid) && computedWeighted !== (property.weighted_area ?? null)) {
       onPatchProperty({ weighted_area: computedWeighted })
     }
-  }, [computedWeighted, missingCovered])
+  }, [computedWeighted, missingCovered, invalid])
 
   const selectedValue = propertyId
     ? {
@@ -177,7 +181,7 @@ export function StepProperty({
         </Field>
 
         {/* Covered area */}
-        <Field label="Sup. cubierta (m²)">
+        <Field label="Sup. cubierta (m²)" error={errors.covered_area}>
           <Input
             type="number"
             min={0}
@@ -189,7 +193,7 @@ export function StepProperty({
         </Field>
 
         {/* Total area */}
-        <Field label="Sup. total (m²)">
+        <Field label="Sup. total (m²)" error={errors.total_area}>
           <Input
             type="number"
             min={0}
@@ -201,7 +205,7 @@ export function StepProperty({
         </Field>
 
         {/* Semi-covered area */}
-        <Field label="Sup. semicubierta (m²)">
+        <Field label="Sup. semicubierta (m²)" error={errors.semi_area}>
           <Input
             type="number"
             min={0}

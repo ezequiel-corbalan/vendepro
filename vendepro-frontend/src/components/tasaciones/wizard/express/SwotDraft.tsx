@@ -1,6 +1,7 @@
 'use client'
 import { useRef, useState } from 'react'
 import { Sparkles } from 'lucide-react'
+import { Alert } from '@/components/ui/Alert'
 import { Button } from '@/components/ui/Button'
 import { Field, Textarea } from '@/components/ui/Input'
 import { useToast } from '@/components/ui/Toast'
@@ -28,6 +29,22 @@ export function mergeDraft(details: Details, draft: Draft, previous: Draft): { p
   return { patch, kept }
 }
 
+const LABELS: Record<(typeof KEYS)[number], { venta: string; alquiler: string }> = {
+  strengths: { venta: 'Fortalezas', alquiler: 'A favor' },
+  weaknesses: { venta: 'Debilidades', alquiler: 'A tener en cuenta' },
+  opportunities: { venta: 'Oportunidades', alquiler: 'Oportunidades' },
+  threats: { venta: 'Amenazas', alquiler: 'Amenazas' },
+}
+
+/**
+ * Cuadros que el borrador no pudo completar y siguen vacíos. La IA sólo redacta
+ * lo que dicen las notas: si no hablan de eso, el cuadro queda vacío.
+ */
+export function unfilledAfterDraft(details: Details, draft: Draft, operation: 'venta' | 'alquiler'): string[] {
+  const keys = operation === 'alquiler' ? KEYS.slice(0, 2) : KEYS
+  return keys.filter((k) => !draft[k] && !details[k]?.trim()).map((k) => LABELS[k][operation])
+}
+
 interface Props {
   operation: 'venta' | 'alquiler'
   property: WizardState['property']
@@ -43,6 +60,7 @@ interface Props {
 export function SwotDraft({ operation, property, rooms, ageYears, notes, onNotes, details, onPatchDetails }: Props) {
   const [busy, setBusy] = useState(false)
   const previous = useRef<Draft>({})
+  const [unfilled, setUnfilled] = useState<string[]>([])
   const { toast } = useToast()
 
   const run = async () => {
@@ -63,6 +81,7 @@ export function SwotDraft({ operation, property, rooms, ageYears, notes, onNotes
       const { patch, kept } = mergeDraft(details, draft, previous.current)
       previous.current = { ...previous.current, ...patch }
       onPatchDetails(patch)
+      setUnfilled(unfilledAfterDraft(details, draft, operation))
       toast(kept > 0 ? 'Listo. Lo que ya habías escrito quedó como estaba.' : 'Listo, revisalo antes de publicar.')
     } catch (e: any) {
       toast(e?.message ?? 'No se pudo redactar', 'error')
@@ -82,6 +101,11 @@ export function SwotDraft({ operation, property, rooms, ageYears, notes, onNotes
       <Button variant="outline" onClick={run} loading={busy} disabled={notes.trim().length < 10} icon={<Sparkles className="h-4 w-4" />}>
         {operation === 'alquiler' ? 'Redactar a favor y a tener en cuenta' : 'Redactar el FODA'}
       </Button>
+      {unfilled.length > 0 && (
+        <Alert tone="warning" title={unfilled.length === 1 ? `${unfilled[0]} quedó sin completar` : `Quedaron sin completar: ${unfilled.join(', ')}`}>
+          Las notas no dicen nada sobre eso y no inventamos datos. Sumalo a las notas y volvé a redactar, o escribilo a mano.
+        </Alert>
+      )}
     </div>
   )
 }

@@ -111,7 +111,7 @@ describe('pantalla exprés', () => {
     details: { suggested_price: 1, test_price: 1, expected_close_price: 1, strengths: 'a', weaknesses: 'b', opportunities: 'c', threats: 'd' },
     comparables: [{ ...emptyListingRow('USD'), address: 'Y', price: 1 }],
   }
-  it('completa: no falta nada', () => expect(expressChecks(ready)).toEqual({ blocking: [], advice: [] }))
+  it('completa: no falta nada', () => expect(expressChecks(ready)).toEqual({ blocking: [], advice: [], invalid: [], warnings: [] }))
   it('un comparable sin precio frena la publicación', () => {
     const r = expressChecks({ ...ready, comparables: [...ready.comparables, emptyListingRow('USD')] })
     expect(r.blocking).toEqual(['precio o dirección en un comparable'])

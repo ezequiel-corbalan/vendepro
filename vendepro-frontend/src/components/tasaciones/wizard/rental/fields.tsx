@@ -8,10 +8,11 @@ import { Text } from '@/components/ui/Typography'
 import { Field, Input, Textarea } from '@/components/ui/Input'
 
 export function NumField({
-  label, hint, value, onChange, step, className, placeholder,
+  label, hint, value, onChange, step, className, placeholder, error,
 }: {
   label: string
   hint?: string
+  error?: string
   value: number | null | undefined
   onChange: (v: number | undefined) => void
   step?: string
@@ -19,7 +20,7 @@ export function NumField({
   placeholder?: string
 }) {
   return (
-    <Field label={label} hint={hint} className={className}>
+    <Field label={label} hint={hint} error={error} className={className}>
       <Input
         type="number" min={0} step={step} placeholder={placeholder}
         value={value ?? ''}

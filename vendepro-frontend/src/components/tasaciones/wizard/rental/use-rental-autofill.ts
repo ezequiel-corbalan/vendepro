@@ -82,17 +82,21 @@ interface Options {
  */
 export function useAppraisalAutofill({ isRental, isEditMode, state, onFill, onPatchOverride }: Options) {
   const [blocks, setBlocks] = useState<TemplateBlock[]>([])
+  // Todos los bloques de la plantilla elegida, sea cual sea (null = sin saber).
+  const [templateBlocks, setTemplateBlocks] = useState<TemplateBlock[] | null>(null)
   const [sources, setSources] = useState<{ property?: boolean; ficha?: boolean }>({})
   const [photo, setPhoto] = useState<string | null>(null)
   const usedPhoto = useRef<string | null>(null)
 
   useEffect(() => {
+    setTemplateBlocks(null)
     if (!state.template_id) { setBlocks([]); return }
     let cancelled = false
     getTemplate(state.template_id)
       .then((t) => {
         if (cancelled) return
         const list = (t?.blocks ?? []) as TemplateBlock[]
+        setTemplateBlocks(list)
         // En venta sólo interesan las plantillas para imprimir (portada y zona):
         // con las demás la carga sigue igual que siempre.
         setBlocks(isRental || usesSaleReport(list) ? list : [])
@@ -149,6 +153,7 @@ export function useAppraisalAutofill({ isRental, isEditMode, state, onFill, onPa
 
   return {
     blocks,
+    templateBlocks,
     zone: zoneBlock ? { ...(zoneBlock.data as Record<string, unknown>), ...(state.blockOverrides[zoneBlock.id] ?? {}) } : null,
     patchZone: (patch: Record<string, unknown>) => { if (zoneBlock) onPatchOverride(zoneBlock.id, patch) },
     sources,
