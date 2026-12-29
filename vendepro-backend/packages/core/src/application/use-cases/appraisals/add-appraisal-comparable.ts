@@ -1,6 +1,7 @@
 import type { AppraisalRepository, NewAppraisalComparable } from '../../ports/repositories/appraisal-repository'
 import type { AppraisalComparableKind } from '../../../domain/entities/appraisal'
 import type { IdGenerator } from '../../ports/id-generator'
+import { assertComparableNumbers } from '../../../domain/rules/appraisal-numbers'
 import { isCurrency, type AppraisalCurrency } from '../../../domain/value-objects/appraisal-rental-data'
 
 export interface AddAppraisalComparableInput {
@@ -38,6 +39,7 @@ export class AddAppraisalComparableUseCase {
   ) {}
 
   async execute(input: AddAppraisalComparableInput): Promise<{ id: string }> {
+    assertComparableNumbers(input)
     const kind: AppraisalComparableKind = input.kind && VALID_KINDS.includes(input.kind)
       ? input.kind
       : 'publicacion'

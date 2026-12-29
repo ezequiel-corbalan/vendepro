@@ -8,6 +8,7 @@ import { Text } from '@/components/ui/Typography'
 import { useToast } from '@/components/ui/Toast'
 import { formatArea, formatMoney, formatNumber } from '@/lib/rental-appraisal-math'
 import { comparableArea, summarizeSaleMarket } from '@/lib/sale-appraisal-math'
+import { hasSurfaceErrors } from '@/lib/appraisal-validation'
 import type { SurfaceWeights } from '@/lib/surface-weights'
 import { suggestAppraisalPricing } from '../../shared/api'
 import type { WizardState } from '../use-wizard-form'
@@ -25,7 +26,7 @@ export function SalePricing({ property, comparables, details, weights, onPatchDe
   const [busy, setBusy] = useState(false)
   const [rationale, setRationale] = useState<string | null>(null)
   const { toast } = useToast()
-  const area = comparableArea(property, weights)
+  const area = hasSurfaceErrors(property) ? null : comparableArea(property, weights)
   const market = summarizeSaleMarket(comparables, area, weights)
   const base = market.baseValue
 

@@ -8,6 +8,7 @@ import {
   type AppraisalWorkConditionsBlock,
 } from '../../../domain/entities/appraisal'
 import { ValidationError } from '../../../domain/errors/validation-error'
+import { assertAppraisalNumbers, assertSurfacesFit } from '../../../domain/rules/appraisal-numbers'
 import {
   defaultCurrencyFor, isCurrency, isOperationType, sanitizeRentalData,
   type AppraisalCurrency, type AppraisalOperationType,
@@ -62,6 +63,8 @@ export class CreateAppraisalUseCase {
   ) {}
 
   async execute(input: CreateAppraisalInput): Promise<{ id: string; status: string }> {
+    assertAppraisalNumbers(input)
+    assertSurfacesFit(input)
     const id = this.idGen.generate()
     const operation_type: AppraisalOperationType = isOperationType(input.operation_type) ? input.operation_type : 'venta'
     const currency: AppraisalCurrency = isCurrency(input.currency) ? input.currency : defaultCurrencyFor(operation_type)

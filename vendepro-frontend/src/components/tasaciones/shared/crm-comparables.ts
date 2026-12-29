@@ -24,6 +24,8 @@ export interface CrmComparable {
   image_url: string | null
   same_neighborhood?: boolean
   operation?: 'venta' | 'alquiler'
+  /** Sólo al leer una propiedad por su link: si ya está vendida. */
+  sold?: boolean
 }
 
 /** Comparable todavía sin guardar. `crm_ref` dice de dónde salió y no se persiste. */
@@ -32,15 +34,18 @@ export type ComparableRowData = Omit<AppraisalComparable, 'id' | 'appraisal_id' 
 export const crmRef = (c: Pick<CrmComparable, 'source' | 'id'>) => `${c.source}:${c.id}`
 
 /**
- * Comparable del CRM → fila de la tasación. Sólo es "cierre real" si tiene el
- * precio de cierre cargado; una vendida sin ese dato entra con su precio
- * publicado y como publicación: nunca se supone a cuánto cerró.
+ * Comparable del CRM → fila de la tasación. `sold` dice si la operación se
+ * cerró: una vendida entra como venta aunque falte el precio de cierre (queda
+ * vacío y el informe dice "cierre no informado": nunca se supone a cuánto
+ * cerró). Antes entraba como publicación, y una venta real se leía como un
+ * aviso activo.
  */
-export function rowFromCrm(c: CrmComparable, operation: 'venta' | 'alquiler'): ComparableRowData {
-  const closed = operation === 'venta' && !!c.closing_price_usd
+export function rowFromCrm(c: CrmComparable, operation: 'venta' | 'alquiler', sold = false): ComparableRowData {
+  const isSale = operation === 'venta' && (sold || !!c.closing_price_usd)
+  const closed = isSale && !!c.closing_price_usd
   return {
     crm_ref: crmRef(c),
-    kind: closed ? 'venta' : 'publicacion',
+    kind: isSale ? 'venta' : 'publicacion',
     zonaprop_url: null,
     address: c.public_address ?? c.neighborhood,
     total_area: c.total_area,
@@ -51,8 +56,8 @@ export function rowFromCrm(c: CrmComparable, operation: 'venta' | 'alquiler'): C
     views_per_day: null,
     age: c.age,
     closing_price_usd: closed ? c.closing_price_usd : null,
-    closed_at: closed ? c.closed_at : null,
-    source_sold_property_id: closed && c.source === 'cierre' ? c.id : null,
+    closed_at: isSale ? c.closed_at : null,
+    source_sold_property_id: isSale && c.source === 'cierre' ? c.id : null,
     currency: c.currency,
     rooms: c.rooms,
     bathrooms: c.bathrooms,
@@ -101,5 +106,5 @@ export async function readCrmComparable(id: string, operation: 'venta' | 'alquil
   if (c.operation && c.operation !== operation) {
     throw new Error(`esa propiedad está en ${c.operation}, no sirve para comparar ${operation === 'venta' ? 'una venta' : 'un alquiler'}`)
   }
-  return rowFromCrm(c, operation)
+  return rowFromCrm(c, operation, c.sold === true)
 }

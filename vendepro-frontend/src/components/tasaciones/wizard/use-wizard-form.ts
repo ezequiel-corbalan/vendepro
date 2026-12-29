@@ -47,6 +47,13 @@ export interface WizardState {
   }
   comparables: ComparableRowData[]
   blockOverrides: BlockOverrides
+  /** El asesor escribió su propio USD/m²: la cuenta automática no lo pisa. */
+  usd_per_m2_manual?: boolean
+  /**
+   * Lo cargado en la otra operación. Venta y alquiler no comparten comparables,
+   * precios, moneda ni plantilla: al cambiar se guardan acá y vuelven al volver.
+   */
+  byOperation?: Partial<Record<AppraisalOperationType, OperationSlice>>
   /**
    * Bloques elegidos por el usuario cuando arranca "desde cero" (sin template).
    * Cuando hay `template_id` se ignoran.
@@ -54,6 +61,29 @@ export interface WizardState {
   customBlocks: CustomBlock[]
   publish: { generate_public_slug: boolean }
 }
+
+const PRICE_KEYS = ['suggested_price', 'test_price', 'expected_close_price', 'usd_per_m2'] as const
+type Prices = Pick<WizardState['details'], (typeof PRICE_KEYS)[number]>
+
+/** Lo que es propio de una operación (y no de la propiedad). */
+export interface OperationSlice {
+  currency: AppraisalCurrency
+  template_id: string | null
+  blockOverrides: BlockOverrides
+  comparables: ComparableRowData[]
+  prices: Prices
+  usd_per_m2_manual: boolean
+}
+
+const pricesOf = (d: WizardState['details']): Prices => ({
+  suggested_price: d.suggested_price ?? null, test_price: d.test_price ?? null,
+  expected_close_price: d.expected_close_price ?? null, usd_per_m2: d.usd_per_m2 ?? null,
+})
+const emptySlice = (op: AppraisalOperationType): OperationSlice => ({
+  currency: op === 'alquiler' ? 'ARS' : 'USD', template_id: null, blockOverrides: {}, comparables: [],
+  prices: { suggested_price: null, test_price: null, expected_close_price: null, usd_per_m2: null },
+  usd_per_m2_manual: false,
+})
 
 /** Datos que el sistema ya tiene (plantilla, propiedad del CRM, ficha del propietario). */
 export interface AutofillData {
@@ -125,18 +155,29 @@ export function wizardReducer(state: WizardState, action: Action): WizardState {
       // Limpiamos también customBlocks: si se elige un template, los bloques
       // del modo "desde cero" no tienen sentido.
       return { ...state, template_id: action.id, blockOverrides: {}, customBlocks: action.id ? [] : state.customBlocks }
-    case 'set_operation':
-      // Las plantillas y los comparables son de una operación: al cambiarla se
-      // sueltan, igual que al cambiar de plantilla.
+    case 'set_operation': {
+      // Comparables, precios, moneda y plantilla son de UNA operación: un precio
+      // de venta en dólares no es un alquiler en pesos. Lo de la operación que
+      // se deja se guarda aparte y se recupera al volver; la otra arranca con
+      // lo suyo (vacía la primera vez). La propiedad y el FODA se comparten.
       if (action.operation === state.operation_type) return state
+      const leaving: OperationSlice = {
+        currency: state.currency, template_id: state.template_id, blockOverrides: state.blockOverrides,
+        comparables: state.comparables, prices: pricesOf(state.details), usd_per_m2_manual: state.usd_per_m2_manual === true,
+      }
+      const entering = state.byOperation?.[action.operation] ?? emptySlice(action.operation)
       return {
         ...state,
         operation_type: action.operation,
-        currency: action.operation === 'alquiler' ? 'ARS' : 'USD',
-        template_id: null,
-        blockOverrides: {},
-        comparables: [],
+        currency: entering.currency,
+        template_id: entering.template_id,
+        blockOverrides: entering.blockOverrides,
+        comparables: entering.comparables,
+        details: { ...state.details, ...entering.prices },
+        usd_per_m2_manual: entering.usd_per_m2_manual,
+        byOperation: { ...state.byOperation, [state.operation_type]: leaving },
       }
+    }
     case 'set_currency':
       return { ...state, currency: action.currency }
     case 'patch_rental':
@@ -158,8 +199,16 @@ export function wizardReducer(state: WizardState, action: Action): WizardState {
       return { ...state, property_id: action.id }
     case 'set_lead':
       return { ...state, lead_id: action.id }
-    case 'patch_details':
-      return { ...state, details: { ...state.details, ...action.patch } }
+    case 'patch_details': {
+      // USD/m² cambiado solo (sin tocar el precio) = lo escribió el asesor.
+      // Si lo vacía, vuelve a calcularse.
+      const typed = 'usd_per_m2' in action.patch && !('suggested_price' in action.patch)
+      return {
+        ...state,
+        details: { ...state.details, ...action.patch },
+        usd_per_m2_manual: typed ? action.patch.usd_per_m2 != null : 'usd_per_m2' in action.patch ? false : state.usd_per_m2_manual,
+      }
+    }
     case 'add_comparable':
       return { ...state, comparables: [...state.comparables, action.comparable] }
     case 'patch_comparable':

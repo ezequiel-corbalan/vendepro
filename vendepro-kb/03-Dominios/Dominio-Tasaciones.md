@@ -200,3 +200,16 @@ Carpeta `vendepro-extension/` (Manifest V3, sin build). Resuelve que los portale
 - **Instalación**: manual ("Cargar descomprimida"), ver `vendepro-extension/README.md`. No está en la Chrome Web Store.
 - **No cubre**: el wizard de reportes (`reportes/nuevo`), que llama al endpoint por su cuenta; celular; captura de pantalla del aviso.
 - **Probado** (Chrome 159, perfil temporal): Zonaprop devuelve aviso y foto en ~5 s; Argenprop pidió verificación en ese perfil.
+
+## Validaciones del formulario "Nueva tasación" (28-dic-2026, rama `claude/tasaciones-validaciones-formulario`)
+
+Correcciones tras una prueba de la pantalla. Sin migración.
+
+- **Números imposibles** (`lib/appraisal-validation.ts` + `domain/rules/appraisal-numbers.ts`): metros y precios negativos, y cubierta + semicubierta mayor que el total, se marcan junto al campo y bloquean guardar y publicar en las dos cargas. El backend repite la regla en crear, editar y comparables. Al editar, la coherencia de metros sólo se revisa si el cambio toca los metros: una tasación vieja con metros raros se puede seguir editando en lo demás.
+- **Cada operación guarda lo suyo** (`use-wizard-form.ts`, `byOperation`): comparables, precios, moneda y plantilla son de venta o de alquiler. Al cambiar se guardan aparte y vuelven al volver; la propiedad y el FODA se comparten. Antes los comparables se borraban y el precio de venta en USD pasaba como alquiler en pesos.
+- **USD/m²**: sigue al precio y a los metros (antes sólo al precio). Con datos inválidos queda vacío. Si el asesor escribe el suyo (`usd_per_m2_manual`), no se pisa; si lo borra, vuelve la cuenta.
+- **Vendidas del CRM**: la lista de venta sólo trae operaciones cerradas. Sin precio de cierre cargado se muestra "Vendida · sin cierre cargado" y entra como `kind: 'venta'` con el cierre vacío (el informe dice "cierre no informado"); vale por su precio publicado.
+- **FODA**: avisa qué cuadro quedó sin completar y por qué. El caso de uso descarta ítems que afirman algo del mercado o la zona (demanda, valorización, oferta, seguridad…) si las notas no lo dicen (`claimsBeyondNotes`).
+- **Plantillas**: dos con el mismo nombre se distinguen por fecha de creación; una sin bloques dice "vacía" y nunca queda elegida sola. Antes de publicar se avisa si la plantilla está vacía, si no tiene `comparables_list` o si falta el logo de la inmobiliaria.
+- **Informe básico** (`legacy/PublicAppraisalShell.tsx`, el que sale con una plantilla sin bloques): leía `data.comparables` y `data.branding`, que la API pública no manda (manda `appraisal.comparables` y `org`). Salía sin comparables y con "Inmobiliaria" en vez del nombre.
+- **Barra de pasos** (`ui/StepIndicator`): las líneas de unión se achican antes de desbordar.

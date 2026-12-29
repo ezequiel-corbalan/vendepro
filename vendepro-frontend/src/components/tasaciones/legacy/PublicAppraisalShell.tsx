@@ -61,6 +61,8 @@ export interface PublicAppraisalData {
     video_links?: string[] | null
   }
   comparables?: any[]
+  /** Así llega la marca desde la API pública. */
+  org?: { name?: string; logo_url?: string | null; brand_color?: string | null } | null
   branding?: {
     name?: string
     logo_url?: string | null
@@ -93,11 +95,14 @@ function num(v: number | string | null | undefined): number | null {
 
 export default function PublicAppraisalShell({ data }: { data: PublicAppraisalData }) {
   const appraisal = data.appraisal || ({} as any)
-  const comparables = data.comparables || []
+  // La API pública manda los comparables adentro de la tasación y la marca en
+  // `org`. Esto leía `data.comparables` y `data.branding`, que nunca llegan: el
+  // informe salía sin comparables y con "Inmobiliaria" en vez del nombre.
+  const comparables = data.comparables ?? (appraisal as any).comparables ?? []
   const branding = {
-    name: data.branding?.name ?? 'Inmobiliaria',
-    logo_url: data.branding?.logo_url ?? null,
-    primary: data.branding?.primary ?? '#ff007c',
+    name: data.branding?.name ?? data.org?.name ?? 'Inmobiliaria',
+    logo_url: data.branding?.logo_url ?? data.org?.logo_url ?? null,
+    primary: data.branding?.primary ?? data.org?.brand_color ?? '#ff007c',
     accent: data.branding?.accent ?? '#ff8017',
   }
 

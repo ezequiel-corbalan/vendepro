@@ -1,5 +1,5 @@
 'use client'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { ArrowLeft, ArrowRight } from 'lucide-react'
 import { useWizardForm, canAdvance, type WizardStep } from './use-wizard-form'
@@ -20,7 +20,9 @@ import { rememberTemplate } from './express/TemplateSelect'
 import { CrmSuggestions } from '../shared/CrmSuggestions'
 import { ListingIntake } from '../shared/ListingIntake'
 import { comparableArea, patchWithUsdPerM2 } from '@/lib/sale-appraisal-math'
-import { useOrgSurfaceWeights } from '@/lib/use-surface-weights'
+import { autoUsdPerM2, hasSurfaceErrors } from '@/lib/appraisal-validation'
+import { expressChecks } from './express/express-checks'
+import { useOrgHasLogo, useOrgSurfaceWeights } from '@/lib/use-surface-weights'
 import { SegmentedControl } from '@/components/ui/SegmentedControl'
 import { neighborhoodFromBlocks } from '../renderer/blocks/rental/RentalMetricsBlock'
 import { Alert } from '@/components/ui/Alert'
@@ -71,6 +73,7 @@ export function WizardShell({ initialTemplateId, initialLeadId, initialPropertyI
   const [mode, setMode] = useState<'express' | 'steps'>(isEditMode ? 'steps' : 'express')
   const [notes, setNotes] = useState('')
   const weights = useOrgSurfaceWeights()
+  const orgHasLogo = useOrgHasLogo()
   const router = useRouter()
   const { toast } = useToast()
   const isRental = state.operation_type === 'alquiler'
@@ -242,18 +245,23 @@ export function WizardShell({ initialTemplateId, initialLeadId, initialPropertyI
   })
   const onRemoveComparable = (index: number) => dispatch({ type: 'remove_comparable', index })
   const onMoveComparable = (index: number, delta: -1 | 1) => dispatch({ type: 'move_comparable', index, delta })
-  const onPatchDetails = (patch: Partial<WizardState['details']>) => {
-    const area = comparableArea(state.property, weights)
-    const perM2 = (price: number | null | undefined) => (price && area ? Math.round(price / area) : null)
-    const current = state.details.usd_per_m2
-    const follows = !current || current === perM2(state.details.suggested_price)
-    dispatch({
-      type: 'patch_details',
-      patch: autoPerM2 && 'suggested_price' in patch && !('usd_per_m2' in patch) && follows
-        ? { ...patch, usd_per_m2: perM2(patch.suggested_price) }
-        : patch,
-    })
-  }
+  const onPatchDetails = (patch: Partial<WizardState['details']>) => dispatch({ type: 'patch_details', patch })
+
+  // USD/m² = precio sugerido / metros de la propiedad. Sigue a los DOS: antes
+  // sólo se recalculaba al tocar el precio, así que al cambiar los metros
+  // quedaba un valor viejo que además pasaba por "escrito a mano". Con un dato
+  // que no vale (negativo, metros que no cierran) queda vacío. El que escribió
+  // el asesor no se toca.
+  const saleArea = hasSurfaceErrors(state.property) ? null : comparableArea(state.property, weights)
+  const perM2 = autoUsdPerM2(state.details.suggested_price, saleArea)
+  const followsPerM2 = autoPerM2 && !state.usd_per_m2_manual
+  useEffect(() => {
+    if (followsPerM2 && (state.details.usd_per_m2 ?? null) !== perM2) {
+      dispatch({ type: 'patch_details', patch: { usd_per_m2: perM2, suggested_price: state.details.suggested_price } })
+    }
+  }, [followsPerM2, perM2, state.details.usd_per_m2]) // eslint-disable-line react-hooks/exhaustive-deps
+  const report = { templateBlocks: autofill.templateBlocks, orgHasLogo }
+  const { invalid, warnings } = expressChecks(state, report)
 
   const swotTools = isEditMode ? undefined : (
     <SwotDraft
@@ -413,6 +421,7 @@ export function WizardShell({ initialTemplateId, initialLeadId, initialPropertyI
             value={valueFields}
             publishing={publishing}
             onPublish={handlePublish}
+            report={report}
           />
         ) : (
         <>
@@ -470,6 +479,12 @@ export function WizardShell({ initialTemplateId, initialLeadId, initialPropertyI
         </div>
 
         {/* Footer */}
+        {(invalid.length > 0 || (state.step === TOTAL_STEPS && !isEditMode && warnings.length > 0)) && (
+          <div className="space-y-2 px-5 pb-4">
+            {invalid.length > 0 && <Alert tone="danger">{`Para guardar corregí: ${invalid.join(', ')}.`}</Alert>}
+            {state.step === TOTAL_STEPS && !isEditMode && warnings.map((w) => <Alert key={w} tone="warning">{w}</Alert>)}
+          </div>
+        )}
         <footer className="flex justify-between gap-3 border-t border-gray-100 px-5 py-4">
         <Button
           variant="ghost"
@@ -485,15 +500,15 @@ export function WizardShell({ initialTemplateId, initialLeadId, initialPropertyI
             Siguiente <ArrowRight className="w-4 h-4" />
           </Button>
         ) : isEditMode ? (
-          <Button onClick={handleSaveEdit} loading={publishing}>
+          <Button onClick={handleSaveEdit} loading={publishing} disabled={invalid.length > 0}>
             Guardar cambios
           </Button>
         ) : (
           <div className="flex items-center gap-2">
-            <Button variant="outline" onClick={() => handlePublish(false)} loading={publishing}>
+            <Button variant="outline" onClick={() => handlePublish(false)} loading={publishing} disabled={invalid.length > 0}>
               Guardar borrador
             </Button>
-            <Button onClick={() => handlePublish(true)} loading={publishing}>
+            <Button onClick={() => handlePublish(true)} loading={publishing} disabled={invalid.length > 0}>
               Publicar
             </Button>
           </div>

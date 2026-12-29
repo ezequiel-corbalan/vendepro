@@ -12,3 +12,14 @@ export function useOrgSurfaceWeights(): SurfaceWeights {
   }, [])
   return weights
 }
+
+/** Si la inmobiliaria cargó su logo. `null` mientras no se sabe: no se avisa de más. */
+export function useOrgHasLogo(): boolean | null {
+  const [has, setHas] = useState<boolean | null>(null)
+  useEffect(() => {
+    apiFetch('admin', '/org-settings').then(r => r.json() as Promise<any>).then(d => {
+      if (d && typeof d === 'object' && 'logo_url' in d) setHas(!!d.logo_url)
+    }).catch(() => { /* sin dato no se avisa */ })
+  }, [])
+  return has
+}

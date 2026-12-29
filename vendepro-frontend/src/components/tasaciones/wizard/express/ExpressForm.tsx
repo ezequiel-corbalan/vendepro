@@ -6,7 +6,8 @@ import { Heading, Text } from '@/components/ui/Typography'
 import type { AppraisalOperationType } from '../../renderer/types'
 import type { WizardState } from '../use-wizard-form'
 import { TemplateSelect } from './TemplateSelect'
-import { expressChecks } from './express-checks'
+import { Alert } from '@/components/ui/Alert'
+import { expressChecks, type ReportContext } from './express-checks'
 
 interface Props {
   state: WizardState
@@ -18,15 +19,17 @@ interface Props {
   value: ReactNode
   publishing: boolean
   onPublish: (publishPublic: boolean) => void
+  /** Plantilla y marca: para avisar cómo va a salir el informe. */
+  report?: ReportContext
 }
 
 const SECTION = 'space-y-4 border-b border-gray-100 p-5'
 
 /** La tasación entera en una pantalla. Comparte el estado con el paso a paso. */
 export function ExpressForm({
-  state, onSetOperation, onSelectTemplate, property, comparables, value, publishing, onPublish,
+  state, onSetOperation, onSelectTemplate, property, comparables, value, publishing, onPublish, report,
 }: Props) {
-  const { blocking, advice } = expressChecks(state)
+  const { blocking, advice, invalid, warnings } = expressChecks(state, report)
   return (
     <>
       <section className={SECTION}>
@@ -51,17 +54,23 @@ export function ExpressForm({
       </section>
       <section className={SECTION}>{comparables}</section>
       <section className={SECTION}>{value}</section>
+      {warnings.length > 0 && (
+        <div className="space-y-2 border-b border-gray-100 p-5">
+          {warnings.map((w) => <Alert key={w} tone="warning">{w}</Alert>)}
+        </div>
+      )}
       <footer className="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0">
+          {invalid.length > 0 && <Text size="sm" tone="danger">{`Para guardar corregí: ${invalid.join(', ')}.`}</Text>}
           {blocking.length > 0 && <Text size="sm">{`Para publicar falta: ${blocking.join(', ')}.`}</Text>}
           {advice.length > 0 && <Text size="sm" tone="muted">{`Conviene completar: ${advice.join(', ')}.`}</Text>}
-          {blocking.length === 0 && advice.length === 0 && <Text size="sm" tone="muted">Los datos están completos. Al publicar ves el informe antes de mandarlo.</Text>}
+          {blocking.length === 0 && advice.length === 0 && invalid.length === 0 && <Text size="sm" tone="muted">Los datos están completos. Al publicar ves el informe antes de mandarlo.</Text>}
         </div>
         <div className="flex shrink-0 items-center gap-2">
-          <Button variant="outline" onClick={() => onPublish(false)} loading={publishing} disabled={!state.property.address.trim()}>
+          <Button variant="outline" onClick={() => onPublish(false)} loading={publishing} disabled={!state.property.address.trim() || invalid.length > 0}>
             Guardar borrador
           </Button>
-          <Button onClick={() => onPublish(true)} loading={publishing} disabled={blocking.length > 0}>Publicar</Button>
+          <Button onClick={() => onPublish(true)} loading={publishing} disabled={blocking.length > 0 || invalid.length > 0}>Publicar</Button>
         </div>
       </footer>
     </>

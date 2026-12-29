@@ -1,4 +1,5 @@
 import type { AppraisalRepository } from '../../ports/repositories/appraisal-repository'
+import { assertAppraisalNumbers, assertSurfacesFit } from '../../../domain/rules/appraisal-numbers'
 import { isCurrency, sanitizeRentalData } from '../../../domain/value-objects/appraisal-rental-data'
 
 export interface UpdateAppraisalInput {
@@ -15,6 +16,17 @@ export class UpdateAppraisalUseCase {
       const err = new Error('Appraisal not found')
       ;(err as any).statusCode = 404
       throw err
+    }
+    assertAppraisalNumbers(input)
+    // La coherencia se revisa sólo si este cambio toca los metros: una tasación
+    // vieja con metros raros se puede seguir editando en lo demás.
+    if (['covered_area', 'semi_area', 'total_area'].some((k) => k in input)) {
+      const e = existing as any
+      assertSurfacesFit({
+        covered_area: 'covered_area' in input ? input.covered_area : e.covered_area,
+        semi_area: 'semi_area' in input ? input.semi_area : e.semi_area,
+        total_area: 'total_area' in input ? input.total_area : e.total_area,
+      })
     }
     const patch: Record<string, unknown> = { ...input }
     if (input.block_overrides_json !== undefined) {

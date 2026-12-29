@@ -25,6 +25,10 @@ import { cn } from '@/lib/utils'
  * Mobile: en `numbered` los labels se esconden abajo de `sm` y queda una línea
  * "Paso N de M · Label" debajo, en vez de que la fila scrollee fuera de vista.
  *
+ * Ancho justo: las líneas de unión se achican (de 32px a 8px) antes de que la
+ * fila desborde. Con seis pasos de nombre largo no entraban en una ventana de
+ * ~1300px y el último quedaba cortado detrás de un scroll horizontal.
+ *
  * Uso:
  *   <StepIndicator steps={['Audiencia', 'Contenido', 'Revisión']} current={2} />
  *   <StepIndicator steps={STEPS} current={step} onStepClick={setStep} />
@@ -127,24 +131,24 @@ export function StepIndicator({
           )
 
           return (
-            <li key={n} className="flex items-center gap-2" aria-current={active ? 'step' : undefined}>
+            <li key={n} className="flex min-w-0 items-center gap-2" aria-current={active ? 'step' : undefined}>
               {clickable ? (
                 <button
                   type="button"
                   onClick={() => onStepClick(n)}
-                  className="flex items-center gap-2 rounded-control hover:opacity-80 transition-opacity"
+                  className="flex shrink-0 items-center gap-2 rounded-control hover:opacity-80 transition-opacity"
                   title={item.label ? `Ir a: ${item.label}` : `Ir al paso ${n}`}
                 >
                   {circle}
                   {label}
                 </button>
               ) : (
-                <span className="flex items-center gap-2">
+                <span className="flex shrink-0 items-center gap-2">
                   {circle}
                   {label}
                 </span>
               )}
-              {n < total && <span className="w-6 sm:w-8 h-px bg-gray-300 shrink-0" aria-hidden />}
+              {n < total && <span className="w-6 sm:w-8 min-w-2 shrink h-px bg-gray-300" aria-hidden />}
             </li>
           )
         })}

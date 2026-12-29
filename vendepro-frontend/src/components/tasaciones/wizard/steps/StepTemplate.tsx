@@ -1,7 +1,7 @@
 'use client'
 import { useEffect, useRef, useState } from 'react'
 import { Plus } from 'lucide-react'
-import { withoutReplacedSystem } from '../express/TemplateSelect'
+import { pickTemplate, templateLabels, withoutReplacedSystem } from '../express/TemplateSelect'
 import { listTemplates } from '../../shared/api'
 import { OptionCard } from '@/components/ui/OptionCard'
 import { Alert } from '@/components/ui/Alert'
@@ -40,7 +40,7 @@ export function StepTemplate({ selectedId, onSelect, operation, onSetOperation }
         const list = withoutReplacedSystem(raw)
         setTemplates(list)
         if (autoPick.current && operation === 'alquiler' && list.length > 0) {
-          onSelect((list.find((t) => !t.is_system) ?? list[0]).id)
+          onSelect(pickTemplate(list, null))
         }
         autoPick.current = false
       })
@@ -49,6 +49,8 @@ export function StepTemplate({ selectedId, onSelect, operation, onSetOperation }
   }
 
   useEffect(() => { load() }, [operation]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const labels = templateLabels(templates)
 
   return (
     <div className="space-y-4">
@@ -95,7 +97,7 @@ export function StepTemplate({ selectedId, onSelect, operation, onSetOperation }
                 <OptionCard
                   key={t.id}
                   orientation="stack"
-                  title={t.name}
+                  title={labels.get(t.id) ?? t.name}
                   description={
                     <>
                       {/* Sin `block`: `line-clamp-2` necesita display:-webkit-box
