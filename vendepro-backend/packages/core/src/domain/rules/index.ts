@@ -13,7 +13,7 @@ export {
 export type { LeadUrgency, LeadForUrgency, LeadForChecklist, FunnelPipeline } from './lead-rules'
 export { activityTypeForEvent, eventDurationMinutes } from './calendar-activity-rules'
 export { classifyGoogleEventType, matchNameInTitle, candidateNameTerms, normalizeForMatch } from './google-event-import-rules'
-export { computeRealLeadFunnel, computeCaptureTail } from './lead-funnel-rules'
+export { computeRealLeadFunnel, computeCaptureTail, leadsThatReached } from './lead-funnel-rules'
 export type { FunnelLead, FunnelHistoryEntry, FunnelStageResult, LeadFunnelResult, FunnelProperty, CaptureTailResult } from './lead-funnel-rules'
 export { canSeeAll, canManageOrg, canManageAgents, canSetObjectives, isAdmin } from './role-rules'
 export { puedeVerConversacion, puedeAsignarConversacion, bandejaDe } from './conversation-access'

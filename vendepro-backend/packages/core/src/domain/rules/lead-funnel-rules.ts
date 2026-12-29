@@ -56,6 +56,17 @@ const SIDE_STAGES: Record<LeadPipeline, string[]> = {
   comprador: [],
 }
 
+/**
+ * Etapas posteriores a la última del embudo. `finalizado` sólo se alcanza desde
+ * `captado` (la venta de la propiedad lo mueve por sync), así que un lead ahí
+ * pasó por todo el camino. Sin esto, cada venta sacaba al lead del embudo: un
+ * captado que se vendía dejaba de contar como captado.
+ */
+const POST_FUNNEL_STAGES: Record<LeadPipeline, string[]> = {
+  vendedor: ['finalizado'],
+  comprador: [],
+}
+
 export interface FunnelLead {
   id: string
   stage: string
@@ -180,21 +191,18 @@ function buildReachedAt(history: FunnelHistoryEntry[]): Map<string, Map<string, 
 }
 
 /**
- * @param leads Leads del período y pipeline ya filtrados.
- * @param history Transiciones de esos leads (puede venir incompleta).
+ * Etapas que alcanzó cada lead y cuándo (`''` = inferida, sin fecha). Combina el
+ * historial con lo que se puede deducir de la etapa actual.
  */
-export function computeRealLeadFunnel(
+function buildLeadStamps(
   leads: FunnelLead[],
   history: FunnelHistoryEntry[],
-  pipeline: LeadPipeline = 'vendedor',
-): LeadFunnelResult {
+  pipeline: LeadPipeline,
+): Map<string, Map<string, string>> {
   const funnelStages = FUNNEL_STAGES[pipeline]
   const sideStages = SIDE_STAGES[pipeline]
   const order = new Map(funnelStages.map((s, i) => [s.key, i]))
   const reachedAt = buildReachedAt(history)
-
-  // Etapa alcanzada por cada lead, y cuándo.
-  const reachedByStage = new Map<string, Set<string>>()
   const timestampsByLead = new Map<string, Map<string, string>>()
 
   for (const lead of leads) {
@@ -208,7 +216,9 @@ export function computeRealLeadFunnel(
     // una etapa del camino, necesariamente pasó por todas las anteriores. No
     // se aplica a las etapas de cierre —perdido, inválido— porque desde ahí
     // no se puede afirmar hasta dónde había llegado.
-    const currentIndex = order.get(lead.stage)
+    const currentIndex = POST_FUNNEL_STAGES[pipeline].includes(lead.stage)
+      ? funnelStages.length - 1
+      : order.get(lead.stage)
     if (currentIndex !== undefined) {
       for (let i = 0; i <= currentIndex; i++) {
         const key = funnelStages[i]?.key
@@ -222,10 +232,48 @@ export function computeRealLeadFunnel(
     }
 
     timestampsByLead.set(lead.id, stamps)
+  }
+  return timestampsByLead
+}
+
+/**
+ * Leads que alcanzaron alguna vez `stage`, con el mismo criterio que el
+ * embudo. Es la cohorte que sigue la cola de captación: filtrar por la etapa
+ * actual dejaba afuera justo a los vendidos (`finalizado`) y a los que se
+ * cayeron después de captar.
+ */
+export function leadsThatReached(
+  leads: FunnelLead[],
+  history: FunnelHistoryEntry[],
+  stage: string,
+  pipeline: LeadPipeline = 'vendedor',
+): Set<string> {
+  const reached = new Set<string>()
+  for (const [leadId, stamps] of buildLeadStamps(leads, history, pipeline)) {
+    if (stamps.has(stage)) reached.add(leadId)
+  }
+  return reached
+}
+
+/**
+ * @param leads Leads del período y pipeline ya filtrados.
+ * @param history Transiciones de esos leads (puede venir incompleta).
+ */
+export function computeRealLeadFunnel(
+  leads: FunnelLead[],
+  history: FunnelHistoryEntry[],
+  pipeline: LeadPipeline = 'vendedor',
+): LeadFunnelResult {
+  const funnelStages = FUNNEL_STAGES[pipeline]
+  const timestampsByLead = buildLeadStamps(leads, history, pipeline)
+
+  // Etapa alcanzada por cada lead.
+  const reachedByStage = new Map<string, Set<string>>()
+  for (const [leadId, stamps] of timestampsByLead) {
     for (const stage of stamps.keys()) {
       let set = reachedByStage.get(stage)
       if (!set) { set = new Set(); reachedByStage.set(stage, set) }
-      set.add(lead.id)
+      set.add(leadId)
     }
   }
 
@@ -308,11 +356,14 @@ export function computeCaptureTail(
     }
 
     timestampsByProperty.set(property.id, stamps)
+    // Se cuentan leads, no propiedades: un lead con dos propiedades reservadas
+    // es un captado que llegó a reserva, no dos — si no, la barra puede pasar
+    // al total de captados.
     for (const stage of stamps.keys()) {
       if (PROPERTY_STAGE_ORDER[stage] === undefined || PROPERTY_STAGE_ORDER[stage]! < 0) continue
       let set = reachedByStage.get(stage)
       if (!set) { set = new Set(); reachedByStage.set(stage, set) }
-      set.add(property.id)
+      set.add(property.lead_id!)
     }
   }
 
@@ -346,5 +397,5 @@ export function computeCaptureTail(
     }
   })
 
-  return { stages, captured, traced: traced.length }
+  return { stages, captured, traced: new Set(traced.map(p => p.lead_id)).size }
 }

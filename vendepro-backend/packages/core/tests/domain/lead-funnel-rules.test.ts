@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest'
 import {
   computeRealLeadFunnel,
   computeCaptureTail,
+  leadsThatReached,
   type FunnelLead,
   type FunnelHistoryEntry,
 } from '../../src/domain/rules/lead-funnel-rules'
@@ -161,6 +162,34 @@ describe('computeRealLeadFunnel', () => {
   })
 })
 
+describe('lead vendido (finalizado)', () => {
+  it('sigue contando como captado aunque no tenga historial', () => {
+    // La venta de la propiedad lo pasa de captado a finalizado por sync.
+    const counts = byKey(computeRealLeadFunnel([lead('l1', 'finalizado')], []))
+    expect(counts.captado).toBe(1)
+    expect(counts.nuevo).toBe(1)
+  })
+
+  it('leadsThatReached incluye vendidos y caídos después de captar', () => {
+    const leads = [
+      lead('l1', 'captado'),
+      lead('l2', 'finalizado'),
+      lead('l3', 'perdido'),
+      lead('l4', 'perdido'),
+      lead('l5', 'presentada'),
+    ]
+    const history = [step('l3', 'captado', '2026-02-01T00:00:00.000Z')]
+    expect(leadsThatReached(leads, history, 'captado')).toEqual(new Set(['l1', 'l2', 'l3']))
+  })
+
+  it('la cohorte de captados coincide con la barra Captado del embudo', () => {
+    const leads = [lead('l1', 'captado'), lead('l2', 'finalizado'), lead('l3', 'perdido')]
+    const history = [step('l3', 'captado', '2026-02-01T00:00:00.000Z')]
+    const captado = computeRealLeadFunnel(leads, history).stages.find(s => s.stage === 'captado')!
+    expect(leadsThatReached(leads, history, 'captado').size).toBe(captado.count)
+  })
+})
+
 describe('computeCaptureTail', () => {
   const prop = (id: string, lead_id: string | null, commercial_stage: string | null) =>
     ({ id, lead_id, commercial_stage })
@@ -256,6 +285,16 @@ describe('computeCaptureTail', () => {
     for (let i = 1; i < stages.length; i++) {
       expect(stages[i]!.count).toBeLessThanOrEqual(stages[i - 1]!.count)
     }
+  })
+
+  it('cuenta leads, no propiedades: nunca supera a los captados', () => {
+    const captados = new Set(['l1'])
+    const props = [prop('p1', 'l1', 'reservada'), prop('p2', 'l1', 'vendida')]
+    const { stages, traced } = computeCaptureTail(captados, props, [])
+    expect(traced).toBe(1)
+    const byKey = Object.fromEntries(stages.map(s => [s.stage, s.count]))
+    expect(byKey.reservada).toBe(1)
+    expect(byKey.vendida).toBe(1)
   })
 
   it('no se cae sin leads captados', () => {

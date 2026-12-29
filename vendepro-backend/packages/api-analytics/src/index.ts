@@ -21,6 +21,7 @@ import {
   computeLeadFunnel,
   computeRealLeadFunnel,
   computeCaptureTail,
+  leadsThatReached,
   computeConversionRate,
   parseMarketingPeriod,
   marketingPeriodRanges,
@@ -137,9 +138,10 @@ app.get('/dashboard', async (c) => {
     // Lo que pasa después de captar. Vive en propiedades, pero no es otra
     // población: `properties.lead_id` recuerda de qué lead salió cada una, así
     // que se sigue a los mismos leads del embudo de arriba.
-    const capturedLeadIds = new Set(
-      base.funnelLeads.filter(l => l.stage === 'captado').map(l => l.id),
-    )
+    // Los que ALCANZARON captado, no los que están ahí hoy: al venderse la
+    // propiedad el lead pasa a `finalizado`, y filtrar por etapa actual dejaba
+    // afuera justo a los vendidos (Vendida = 0 siempre).
+    const capturedLeadIds = leadsThatReached(base.funnelLeads, transitions, 'captado', 'vendedor')
     const tracedProperties = base.funnelProperties
       .filter(p => p.lead_id && capturedLeadIds.has(p.lead_id))
     const propertyTransitions = await stageHistory
