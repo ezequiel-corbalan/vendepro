@@ -50,6 +50,15 @@ export default function NotificationBell() {
     } catch {}
   }
 
+  // Descartar = marcar leída en el backend; si el PUT falla, el descarte local
+  // igual vale para esta sesión y el próximo load la vuelve a traer.
+  function dismiss(ids: string[]) {
+    setDismissed(prev => new Set([...prev, ...ids]))
+    for (const id of ids) {
+      apiFetch('admin', `/notifications/${id}/read`, { method: 'PUT' }).catch(() => {})
+    }
+  }
+
   useEffect(() => {
     loadNotifications()
     // Respaldo: si la conexión en vivo no está, cada minuto. Con la pestaña
@@ -90,8 +99,8 @@ export default function NotificationBell() {
         <div className="absolute left-0 top-full mt-2" style={{ zIndex: Z.dropdown }}>
           <NotificationPanel
             items={items}
-            action={{ label: 'Limpiar', onClick: () => setDismissed(new Set(notifications.map(n => n.id))) }}
-            onDismiss={id => setDismissed(prev => new Set([...prev, id]))}
+            action={{ label: 'Limpiar', onClick: () => dismiss(active.map(n => n.id)) }}
+            onDismiss={id => dismiss([id])}
             onItemClick={() => setOpen(false)}
           />
         </div>

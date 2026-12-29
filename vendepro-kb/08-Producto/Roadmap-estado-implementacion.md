@@ -54,6 +54,8 @@ Todo el núcleo está en producción con backend + UI:
 3. ~~🐛 **Endpoints IA fantasma**~~ — **resuelto 2026-09-08**: `/extract-kiteprop` ahora existe en api-ai (PDF de KiteProp por Gemini nativo) y el screenshot de competencia reusa `/extract-comparable`; además hay `/extract-comparable-url` para pegar el link del aviso (con lista blanca de portales y degradación explícita a captura cuando el anti-bot bloquea).
 4. 🐛 **Actividades salta la capa de aplicación** — `api-crm:1025-1062` va directo a `D1ActivityRepository` sin use cases (funciona, pero rompe el patrón hexagonal).
 5. 🟡 **Permisos por rol sólo en la pantalla** — un agente podía leer/editar leads, contactos y eventos ajenos pidiéndolos por id. **Corregido el 15-oct-2026** en api-crm, api-properties y api-analytics (rama `claude/permisos-por-rol-crm`, falta merge + deploy de esos tres workers y el frontend). De paso: las rutas de comparables de tasaciones no chequeaban la organización. Ver [[Dominio-Usuarios-Org]].
+6. ~~🐛 **Etapa y status desincronizados**~~ — **resuelto 2026-09-10**: cambiar la etapa comercial no tocaba `properties.status`/`status_id`, así que una "vencida" o "vendida" (vía dropdown/kanban) seguía como "Activa" en las cards y contaba como aviso activo en el performance de reportes. Ahora `updateStage()` deriva el status de la etapa (`statusForPropertyStage`), y la migración **055** backfillea lo desincronizado. Ver [[Dominio-Propiedades]] § Status.
+7. ~~🐛 **"Sin benchmark" en todo el performance de reportes**~~ — **resuelto 2026-09-10**: el match activas-vs-vendidas por barrio comparaba strings crudos; con "Villa Urquiza" / "villa urquiza " / "Villa Urquíza" el benchmark nunca matcheaba y el mismo barrio salía repetido en la tabla. Ahora se agrupa por clave normalizada (`neighborhoodKey`). Además "Mis avisos activos" ordena peor delta primero y las sin-reportes al final. Los typos reales ("villa pueyrreedon") y las propiedades duplicadas siguen siendo limpieza de datos manual. Ver [[Dominio-Reportes]].
 
 ### 00b — Meta CAPI + GA4 server-side (Stape) 🟡
 
@@ -72,7 +74,7 @@ Todo el núcleo está en producción con backend + UI:
 4. `ga4ClientId` sintético cuando no hay visitor_id → rompe la sesión GA4 (`send-marketing-event.ts:220`).
 5. Mappings default viven solo en el frontend (`configuracion/marketing/page.tsx:64-69`); sin seed en DB → eventos `noop`.
 6. `RetryFailedMetaEventsUseCase` es **código muerto**: existe con tests pero nadie lo invoca (ni endpoint ni cron).
-7. 🐛 Bug residual de la migración 040: `api-analytics/src/index.ts:254` sigue consultando `meta_integration WHERE org_id = ?` (PK ahora es `agent_id`) → el badge "Meta activo" del dashboard puede mostrar la config de otro agente.
+7. ~~🐛 Bug residual de la migración 040~~ — **ya estaba resuelto** (verificado 2026-09-10): el trabajo de "marketing por usuario" (PR #138) dejó `GET /marketing` leyendo `meta_integration WHERE agent_id = <usuario que mira>` — el badge muestra la config propia; el comentario en `api-analytics/src/index.ts:332-335` documenta el bug viejo. No queda ningún `WHERE org_id` contra `meta_integration` en el repo (la config pública de GTM también resuelve por agente vía `GetPublicTagConfigUseCase`).
 
 ### 00c — Tasaciones + landings públicas + carga manual de cierres 🟢
 
