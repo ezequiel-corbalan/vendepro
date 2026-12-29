@@ -41,7 +41,7 @@ vendepro-frontend/
 │   │   ├── crm-config.ts          # LEAD_STAGES, EVENT_TYPES, PROPERTY_STAGES, ROLES
 │   │   └── utils.ts               # cn(), formatDate(), formatMoney()
 │   └── middleware.ts              # Protección de rutas + redirección a /login
-├── package.json                   # Next.js 15, React 18, TailwindCSS 4, Recharts
+├── package.json                   # Next.js 16, React 18, TailwindCSS 4, Recharts
 └── next.config.ts
 
 ```

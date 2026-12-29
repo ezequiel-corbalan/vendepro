@@ -1,0 +1,24 @@
+{
+  "manifest_version": 3,
+  "name": "VendéPro — Sumar a la tasación",
+  "version": "0.1.0",
+  "description": "Abre en tu Chrome los avisos que pegás en VendéPro y carga sus datos en la tasación.",
+  "permissions": ["scripting"],
+  "host_permissions": [
+    "https://*.zonaprop.com.ar/*",
+    "https://*.argenprop.com/*",
+    "https://*.mercadolibre.com.ar/*",
+    "https://*.properati.com.ar/*",
+    "https://*.remax.com.ar/*",
+    "https://*.inmoclick.com.ar/*",
+    "https://*.buscainmueble.com/*"
+  ],
+  "background": { "service_worker": "background.js" },
+  "content_scripts": [
+    {
+      "matches": ["https://*.vendepro.com.ar/*", "http://localhost:3001/*"],
+      "js": ["bridge.js"],
+      "run_at": "document_start"
+    }
+  ]
+}

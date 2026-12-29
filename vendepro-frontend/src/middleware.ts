@@ -8,6 +8,8 @@ const PUBLIC_PATHS = [
   '/login',
   '/register',
   '/terminos',
+  // Política de privacidad: la exige Meta para publicar la app (Lead Ads, mensajes).
+  '/privacidad',
   // Recuperar contraseña: por definición el usuario no tiene sesión acá. Sin
   // esto el middleware lo manda a /login y encima descarta el ?token= del mail.
   '/forgot-password',
@@ -20,6 +22,7 @@ const PUBLIC_PREFIXES = [
   '/t/',   // public appraisal pages
   '/v/',   // public visit forms
   '/f/',   // fichas de tasación que completa el propietario
+  '/d/',   // portal de documentación del propietario
   '/p/',   // public prefactibilidades
   '/l/',   // landings públicas
   '/a/',   // landings públicas de perfil de agente (/a/[org]/[slug])

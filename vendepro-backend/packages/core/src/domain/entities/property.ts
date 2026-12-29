@@ -23,6 +23,8 @@ export interface PropertyProps {
   contact_id: string | null
   public_slug: string
   cover_photo: string | null
+  /** Link del aviso (portal o web propia). Migración 069. */
+  listing_url?: string | null
   agent_id: string | null
   org_id: string
   status: PropertyStatus
@@ -53,6 +55,13 @@ export interface PropertyProps {
   report_count?: number
   last_external_report_at?: string | null
   last_report_at?: string | null
+  // Ficha técnica (migración 038): sólo lectura, `save` no la escribe.
+  bathrooms?: number | null
+  covered_m2?: number | null
+  parking_spaces?: number | null
+  antiquity_years?: number | null
+  expenses?: number | null
+  expenses_currency?: string | null
 }
 
 const VALID_PROPERTY_TYPES: PropertyType[] = ['departamento', 'casa', 'ph', 'local', 'terreno', 'oficina']
@@ -92,6 +101,7 @@ export class Property {
   get contact_id() { return this.props.contact_id }
   get public_slug() { return this.props.public_slug }
   get cover_photo() { return this.props.cover_photo }
+  get listing_url() { return this.props.listing_url ?? null }
   get agent_id() { return this.props.agent_id }
   get org_id() { return this.props.org_id }
   get status() { return this.props.status }

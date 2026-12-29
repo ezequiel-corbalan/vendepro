@@ -1,5 +1,5 @@
 import { Lead } from '@vendepro/core'
-import type { LeadRepository, LeadFilters } from '@vendepro/core'
+import type { LeadRepository, LeadFilters, NewBuyerLeadPropertyRow } from '@vendepro/core'
 
 export class D1LeadRepository implements LeadRepository {
   constructor(private readonly db: D1Database) {}
@@ -35,8 +35,8 @@ export class D1LeadRepository implements LeadRepository {
       INSERT INTO leads (id, org_id, full_name, phone, email, source, source_detail, property_address,
         neighborhood, property_type, operation, pipeline, stage, assigned_to, notes, estimated_value, budget,
         timing, personas_trabajo, mascotas, next_step, next_step_date, lost_reason, first_contact_at,
-        contact_id, created_at, updated_at)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+        contact_id, meta_lead_id, created_at, updated_at)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
       ON CONFLICT(id) DO UPDATE SET
         stage=excluded.stage, assigned_to=excluded.assigned_to, notes=excluded.notes,
         estimated_value=excluded.estimated_value, budget=excluded.budget, timing=excluded.timing,
@@ -51,8 +51,16 @@ export class D1LeadRepository implements LeadRepository {
       o.property_address, o.neighborhood, o.property_type, o.operation, o.pipeline, o.stage,
       o.assigned_to, o.notes, o.estimated_value, o.budget, o.timing, o.personas_trabajo,
       o.mascotas, o.next_step, o.next_step_date, o.lost_reason, o.first_contact_at,
-      o.contact_id ?? null, o.created_at, o.updated_at
+      o.contact_id ?? null, o.meta_lead_id ?? null, o.created_at, o.updated_at
     ).run()
+  }
+
+  async findByMetaLeadId(metaLeadId: string, orgId: string): Promise<Lead | null> {
+    const row = await this.db
+      .prepare(`SELECT l.*, u.full_name as assigned_name FROM leads l LEFT JOIN users u ON l.assigned_to = u.id WHERE l.meta_lead_id = ? AND l.org_id = ?`)
+      .bind(metaLeadId, orgId)
+      .first() as any
+    return row ? this.toEntity(row) : null
   }
 
   async delete(id: string, orgId: string): Promise<void> {
@@ -80,7 +88,7 @@ export class D1LeadRepository implements LeadRepository {
     return rows.map(r => ({ id: r.id, full_name: r.full_name }))
   }
 
-  async findPendingFollowups(orgId: string, now: string, limit: number, pipeline: 'vendedor' | 'comprador'): Promise<Array<{ id: string; full_name: string; next_step: string | null; next_step_date: string | null; stage: string; pipeline: string }>> {
+  async findPendingFollowups(orgId: string, now: string, limit: number, pipeline: 'vendedor' | 'comprador', agentId?: string): Promise<Array<{ id: string; full_name: string; next_step: string | null; next_step_date: string | null; stage: string; pipeline: string }>> {
     // El filtro por pipeline faltaba: los seguimientos de compradores salían
     // en el dashboard de captación. `COALESCE` porque los leads viejos, de
     // antes de que existiera la columna, tienen pipeline NULL y son vendedores.
@@ -92,9 +100,10 @@ export class D1LeadRepository implements LeadRepository {
           AND COALESCE(pipeline, 'vendedor') = ?
           AND next_step_date <= ?
           AND stage NOT IN ('captado','perdido','invalido','finalizado','cerrado','archivado')
+          AND (? IS NULL OR assigned_to = ?)
         ORDER BY next_step_date ASC LIMIT ?
       `)
-      .bind(orgId, pipeline, now, limit)
+      .bind(orgId, pipeline, now, agentId ?? null, agentId ?? null, limit)
       .all()).results as any[]
     return rows.map(r => ({ id: r.id, full_name: r.full_name, next_step: r.next_step ?? null, next_step_date: r.next_step_date ?? null, stage: r.stage, pipeline: r.pipeline }))
   }
@@ -130,6 +139,22 @@ export class D1LeadRepository implements LeadRepository {
     return row ? this.toEntity(row) : null
   }
 
+  async findNewBuyerLeadsWithProperty(orgId: string): Promise<NewBuyerLeadPropertyRow[]> {
+    const rows = (await this.db
+      .prepare(`
+        SELECT l.id as lead_id, l.assigned_to, p.id as property_id,
+               p.agent_id as property_agent_id, COALESCE(p.source, 'manual') as property_source
+        FROM leads l
+        JOIN lead_properties lp ON lp.lead_id = l.id AND lp.org_id = l.org_id
+        JOIN properties p ON p.id = lp.property_id AND p.org_id = l.org_id
+        WHERE l.org_id = ? AND l.pipeline = 'comprador' AND l.stage = 'nuevo'
+        ORDER BY lp.created_at ASC
+      `)
+      .bind(orgId)
+      .all()).results as any[]
+    return rows as NewBuyerLeadPropertyRow[]
+  }
+
   async exportAllWithAssignedName(orgId: string): Promise<Array<Record<string, unknown>>> {
     const rows = (await this.db
       .prepare(`SELECT l.*, u.full_name as assigned_name FROM leads l LEFT JOIN users u ON l.assigned_to = u.id WHERE l.org_id = ? ORDER BY l.created_at DESC`)
@@ -150,6 +175,7 @@ export class D1LeadRepository implements LeadRepository {
       mascotas: row.mascotas, next_step: row.next_step, next_step_date: row.next_step_date,
       lost_reason: row.lost_reason, first_contact_at: row.first_contact_at,
       contact_id: row.contact_id ?? null,
+      meta_lead_id: row.meta_lead_id ?? null,
       created_at: row.created_at, updated_at: row.updated_at,
       assigned_name: row.assigned_name,
     })

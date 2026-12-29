@@ -1,6 +1,7 @@
 'use client'
 import { useState, useEffect, useRef } from 'react'
 import { apiFetch } from '@/lib/api'
+import { useTiempoReal } from '@/lib/tiempo-real'
 import { Z } from '@/lib/z'
 import {
   NotificationBell as BellButton,
@@ -15,20 +16,20 @@ import type { UrgencyLevel } from '@/lib/crm-config'
  * el design system (`ui/Notifications`) — antes esto tenía su propia copia del
  * botón y del panel dibujados a mano.
  */
+/** Fila de `notifications` tal cual la devuelve api-admin. */
 type Notification = {
   id: string
-  kind: string
+  kind: 'lead_assigned' | 'task_overdue' | 'reservation_update' | 'system'
   title: string
   body: string | null
   link_url: string | null
   read: boolean
 }
 
-// El backend guarda un `kind`, el panel pinta por urgencia: vencido es rojo,
-// lo asignado/reservado amarillo, lo informativo azul.
-const KIND_URGENCY: Record<string, UrgencyLevel> = {
+/** Un lead delegado o una tarea vencida piden acción; el resto es informativo. */
+const KIND_URGENCY: Record<Notification['kind'], UrgencyLevel> = {
+  lead_assigned: 'high',
   task_overdue: 'high',
-  lead_assigned: 'medium',
   reservation_update: 'medium',
   system: 'low',
 }
@@ -41,11 +42,11 @@ export default function NotificationBell() {
 
   async function loadNotifications() {
     try {
-      // El endpoint vive en api-admin y devuelve el array plano (sin envolver).
+      // El endpoint vive en api-admin y devuelve un array plano. Apuntaba a
+      // api-crm y esperaba `{notifications}`: la campana nunca mostró nada.
       const res = await apiFetch('admin', '/notifications')
       const data = (await res.json()) as any
-      const list: Notification[] = Array.isArray(data) ? data : (data?.notifications ?? [])
-      setNotifications(list.filter(n => !n.read))
+      if (Array.isArray(data)) setNotifications(data.filter((n: Notification) => !n.read))
     } catch {}
   }
 
@@ -60,9 +61,14 @@ export default function NotificationBell() {
 
   useEffect(() => {
     loadNotifications()
-    const interval = setInterval(loadNotifications, 5 * 60 * 1000)
+    // Respaldo: si la conexión en vivo no está, cada minuto. Con la pestaña
+    // oculta no se consulta.
+    const interval = setInterval(() => { if (!document.hidden) loadNotifications() }, 60 * 1000)
     return () => clearInterval(interval)
   }, [])
+
+  // En vivo: "te escribió un cliente" aparece en el momento, no al minuto.
+  useTiempoReal(evento => { if (evento.tipo === 'aviso') loadNotifications() })
 
   useEffect(() => {
     function handleClick(e: MouseEvent) {
@@ -76,8 +82,8 @@ export default function NotificationBell() {
   const items: NotificationItem[] = active.map(n => ({
     id: n.id,
     title: n.title,
-    body: n.body ?? '',
-    href: n.link_url ?? '#',
+    body: n.body ?? undefined,
+    href: n.link_url ?? undefined,
     urgency: KIND_URGENCY[n.kind] ?? 'low',
   }))
 

@@ -42,14 +42,29 @@ export interface ComparablePropertyData {
   days_on_market?: number | null
   views_per_day?: number | null
   age?: number | null
+  // ── Sólo cuando se pide la lectura de un aviso de ALQUILER ──
+  /** Moneda en la que está publicado `price`. En venta no viene (es USD). */
+  currency?: 'ARS' | 'USD' | null
+  /** Expensas mensuales, en pesos. */
+  expenses?: number | null
+  rooms?: number | null
+  bathrooms?: number | null
+  parking?: number | null
+  /** Resumen corto de lo que destaca el aviso (amenities, piso, balcón). */
+  details?: string | null
+  /** Foto de portada del aviso (sólo al leer un link de alquiler). */
+  image_url?: string | null
 }
+
+/** Qué tipo de aviso se está leyendo. Sin indicar, es de venta. */
+export type ListingOperation = 'venta' | 'alquiler'
 
 export interface AIService {
   extractLeadIntent(text: string): Promise<LeadIntent>
   extractLeadFromImage(imageBase64: string, mimeType?: string): Promise<LeadIntent>
   transcribeAudio(audioBuffer: ArrayBuffer, mimeType: string): Promise<string>
   extractMetricsFromScreenshot(imageBase64: string, mimeType?: string): Promise<Record<string, unknown>>
-  extractComparableFromScreenshot(imageBase64: string, mimeType?: string): Promise<ComparablePropertyData>
+  extractComparableFromScreenshot(imageBase64: string, mimeType?: string, operation?: ListingOperation): Promise<ComparablePropertyData>
 
   editLandingBlock(input: EditBlockInput): Promise<EditBlockResult>
   editLandingGlobal(input: EditGlobalInput): Promise<EditGlobalResult>
@@ -67,6 +82,8 @@ export interface ExtractComparableFromTextInput {
   text: string
   /** URL de origen, para que el modelo pueda devolverla en `zonaprop_url`. */
   sourceUrl?: string
+  /** Sin indicar, se lee como aviso de venta. */
+  operation?: ListingOperation
 }
 
 export interface ListingTextExtractor {
@@ -181,4 +198,31 @@ export interface AppraisalPricingResult {
 
 export interface AppraisalPricingSuggester {
   suggestAppraisalPricing(ctx: AppraisalPricingContext): Promise<AppraisalPricingResult>
+}
+
+// ── FODA de la tasación ──────────────────────────────────────────
+
+export interface AppraisalSwotContext {
+  operation: 'venta' | 'alquiler'
+  notes: string
+  property: {
+    neighborhood: string | null
+    property_type: string | null
+    covered_area: number | null
+    total_area: number | null
+    rooms: number | null
+    age_years: number | null
+  }
+}
+
+/** Un ítem por idea. Un cuadrante sin sustento vuelve vacío. */
+export interface AppraisalSwot {
+  strengths: string[]
+  weaknesses: string[]
+  opportunities: string[]
+  threats: string[]
+}
+
+export interface AppraisalSwotWriter {
+  draftAppraisalSwot(ctx: AppraisalSwotContext): Promise<AppraisalSwot>
 }

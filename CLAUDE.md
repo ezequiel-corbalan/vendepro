@@ -5,7 +5,7 @@
 ```
 vendepro/
 ├── vendepro-backend/   # Monorepo hexagonal — 8 Cloudflare Worker APIs
-├── vendepro-frontend/  # Next.js 15 standalone — consume las APIs via HTTP
+├── vendepro-frontend/  # Next.js 16 standalone — consume las APIs via HTTP
 ├── doc/                # Documentación de arquitectura y navegación
 └── .github/workflows/  # CI/CD — un workflow por API
 ```

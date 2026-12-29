@@ -2,7 +2,9 @@ import type { Hono } from 'hono'
 import {
   D1AppraisalRepository,
   D1AppraisalTemplateRepository,
+  D1TemplateBlockRepository,
   D1AppraisalPdfRepository,
+  D1CrmComparableRepository,
   D1OrgVariableRepository,
   CryptoIdGenerator,
   fireMarketingEvent,
@@ -20,6 +22,8 @@ import {
   AddAppraisalComparableUseCase,
   UpdateAppraisalComparableUseCase,
   RemoveAppraisalComparableUseCase,
+  SuggestCrmComparablesUseCase,
+  GetCrmComparableUseCase,
   SyncTemplateSnapshotUseCase,
   SetBlockOverridesUseCase,
   GenerateAppraisalPdfUseCase,
@@ -28,6 +32,8 @@ import {
   RenderFailedError,
   AppraisalNotFoundError,
 } from '@vendepro/core'
+import { alcanceDe, duenoAlCrear } from '@vendepro/core'
+import { actor, tasacionVisible, tasacionDeComparable, NO_ENCONTRADA } from '../permisos'
 
 type Env = { DB: D1Database; JWT_SECRET: string; R2: R2Bucket; R2_PUBLIC_URL: string; BROWSER: Fetcher; API_PUBLIC_URL: string }
 type AuthVars = { Variables: { userId: string; userRole: string; orgId: string } }
@@ -39,6 +45,7 @@ export function registerAppraisalRoutes(app: Hono<{ Bindings: Env } & AuthVars>)
     const orgId = c.get('orgId')
 
     if (id) {
+      if (!(await tasacionVisible(c, id))) return c.json(NO_ENCONTRADA, 404)
       const useCase = new GetAppraisalDetailUseCase(repo)
       const result = await useCase.execute(id, orgId)
       if (!result) return c.json({ error: 'Not found' }, 404)
@@ -53,7 +60,8 @@ export function registerAppraisalRoutes(app: Hono<{ Bindings: Env } & AuthVars>)
     }
 
     const useCase = new GetAppraisalsUseCase(repo)
-    const items = await useCase.execute(orgId, { stage: status, agent_id })
+    // Un agente ve sus tasaciones aunque pida las de otro.
+    const items = await useCase.execute(orgId, { stage: status, agent_id: alcanceDe(actor(c), agent_id) })
     // Apply filters manually since the use-case uses 'stage' for status
     let rows = items.map(a => a.toObject())
     if (status) rows = rows.filter(r => r.status === status)
@@ -65,7 +73,7 @@ export function registerAppraisalRoutes(app: Hono<{ Bindings: Env } & AuthVars>)
     const body = (await c.req.json()) as any
     const repo = new D1AppraisalRepository(c.env.DB)
     const orgId = c.get('orgId')
-    const agentId = body.agent_id || c.get('userId')
+    const agentId = duenoAlCrear(actor(c), body.agent_id)
     const useCase = new CreateAppraisalUseCase(
       repo,
       new CryptoIdGenerator(),
@@ -81,7 +89,8 @@ export function registerAppraisalRoutes(app: Hono<{ Bindings: Env } & AuthVars>)
       entityId: result.id,
       leadId: body.lead_id ?? null,
       userData: {
-        estimated_value: typeof body.suggested_price === 'number' ? body.suggested_price : null,
+        // Un alquiler mensual en pesos se leería como el valor de una venta.
+        estimated_value: body.operation_type !== 'alquiler' && typeof body.suggested_price === 'number' ? body.suggested_price : null,
       },
       customData: {
         property_address: body.property_address ?? null,
@@ -110,6 +119,9 @@ export function registerAppraisalRoutes(app: Hono<{ Bindings: Env } & AuthVars>)
 
   app.put('/appraisals', async (c) => {
     const body = (await c.req.json()) as any
+    if (!(await tasacionVisible(c, c.req.query('id')))) return c.json(NO_ENCONTRADA, 404)
+    // Pasarla a otro agente es de quien reparte.
+    if (alcanceDe(actor(c))) delete body.agent_id
     const { id } = c.req.query()
     const repo = new D1AppraisalRepository(c.env.DB)
     const orgId = c.get('orgId')
@@ -129,8 +141,8 @@ export function registerAppraisalRoutes(app: Hono<{ Bindings: Env } & AuthVars>)
     const { id } = c.req.query()
     const repo = new D1AppraisalRepository(c.env.DB)
     const orgId = c.get('orgId')
-    const existing = await repo.findById(id ?? '', orgId)
-    if (!existing) return c.json({ error: 'Not found' }, 404)
+    const existing = await tasacionVisible(c, id)
+    if (!existing) return c.json(NO_ENCONTRADA, 404)
     if (existing.public_slug) {
       return c.json({ success: true, public_slug: existing.public_slug })
     }
@@ -159,6 +171,7 @@ export function registerAppraisalRoutes(app: Hono<{ Bindings: Env } & AuthVars>)
   })
 
   app.delete('/appraisals', async (c) => {
+    if (!(await tasacionVisible(c, c.req.query('id')))) return c.json(NO_ENCONTRADA, 404)
     const { id } = c.req.query()
     const repo = new D1AppraisalRepository(c.env.DB)
     const useCase = new DeleteAppraisalUseCase(repo)
@@ -167,8 +180,11 @@ export function registerAppraisalRoutes(app: Hono<{ Bindings: Env } & AuthVars>)
   })
 
   // Comparables
+  // Comparables: los use cases van por id sin org. Antes de tocar nada se
+  // confirma que la tasación es de esta org y visible para quien pregunta.
   app.post('/appraisals/comparables', async (c) => {
     const body = (await c.req.json()) as any
+    if (!(await tasacionVisible(c, body?.appraisal_id))) return c.json(NO_ENCONTRADA, 404)
     const repo = new D1AppraisalRepository(c.env.DB)
     const useCase = new AddAppraisalComparableUseCase(repo, new CryptoIdGenerator())
     const result = await useCase.execute(body)
@@ -178,6 +194,7 @@ export function registerAppraisalRoutes(app: Hono<{ Bindings: Env } & AuthVars>)
   app.put('/appraisals/comparables', async (c) => {
     const body = (await c.req.json()) as any
     if (!body?.id) return c.json({ error: 'id es requerido' }, 400)
+    if (!(await tasacionDeComparable(c, body.id))) return c.json(NO_ENCONTRADA, 404)
     const repo = new D1AppraisalRepository(c.env.DB)
     const useCase = new UpdateAppraisalComparableUseCase(repo)
     const { id, ...patch } = body
@@ -187,13 +204,40 @@ export function registerAppraisalRoutes(app: Hono<{ Bindings: Env } & AuthVars>)
 
   app.delete('/appraisals/comparables', async (c) => {
     const { id } = c.req.query()
+    if (!(await tasacionDeComparable(c, id))) return c.json(NO_ENCONTRADA, 404)
     const repo = new D1AppraisalRepository(c.env.DB)
     const useCase = new RemoveAppraisalComparableUseCase(repo)
     await useCase.execute(id ?? '')
     return c.json({ success: true })
   })
 
+  // Comparables que la inmobiliaria ya tiene: cierres reales y propiedades del
+  // CRM, ordenados por parecido. Los ve todo el equipo, como el inventario; la
+  // respuesta no lleva datos del propietario.
+  app.get('/appraisals/crm-comparables', async (c) => {
+    const q = c.req.query()
+    const n = (v: string | undefined) => (Number(v) > 0 ? Number(v) : null)
+    const useCase = new SuggestCrmComparablesUseCase(new D1CrmComparableRepository(c.env.DB))
+    return c.json(await useCase.execute({
+      orgId: c.get('orgId'),
+      operation: q.operation === 'alquiler' ? 'alquiler' : 'venta',
+      neighborhood: q.neighborhood ?? null,
+      property_type: q.property_type ?? null,
+      covered_area: n(q.covered_area),
+      total_area: n(q.total_area),
+      rooms: n(q.rooms),
+      exclude_property_id: q.exclude_property_id ?? null,
+    }))
+  })
+
+  app.get('/appraisals/crm-comparables/:propertyId', async (c) => {
+    const useCase = new GetCrmComparableUseCase(new D1CrmComparableRepository(c.env.DB))
+    const found = await useCase.execute(c.get('orgId'), c.req.param('propertyId'))
+    return found ? c.json(found) : c.json({ error: 'No encontramos esa propiedad en el CRM.' }, 404)
+  })
+
   app.post('/appraisals/:id/sync-template', async (c) => {
+    if (!(await tasacionVisible(c, c.req.param('id')))) return c.json(NO_ENCONTRADA, 404)
     const uc = new SyncTemplateSnapshotUseCase(
       new D1AppraisalRepository(c.env.DB),
       new D1AppraisalTemplateRepository(c.env.DB),
@@ -203,6 +247,7 @@ export function registerAppraisalRoutes(app: Hono<{ Bindings: Env } & AuthVars>)
   })
 
   app.patch('/appraisals/:id/blocks/:block_id', async (c) => {
+    if (!(await tasacionVisible(c, c.req.param('id')))) return c.json(NO_ENCONTRADA, 404)
     const body = (await c.req.json().catch(() => ({}))) as any
     const uc = new SetBlockOverridesUseCase(new D1AppraisalRepository(c.env.DB))
     await uc.execute({
@@ -215,11 +260,13 @@ export function registerAppraisalRoutes(app: Hono<{ Bindings: Env } & AuthVars>)
   })
 
   app.post('/appraisals/:id/pdf', async (c) => {
+    if (!(await tasacionVisible(c, c.req.param('id')))) return c.json(NO_ENCONTRADA, 404)
     const useCase = new GenerateAppraisalPdfUseCase({
       appraisalRepo: new D1AppraisalRepository(c.env.DB),
       pdfRepo: new D1AppraisalPdfRepository(c.env.DB),
       orgVarRepo: new D1OrgVariableRepository(c.env.DB),
       templateRepo: new D1AppraisalTemplateRepository(c.env.DB),
+      legacyBlockRepo: new D1TemplateBlockRepository(c.env.DB),
       browserRendering: new CfBrowserRenderingService(c.env.BROWSER),
       pdfStorage: new R2PdfStorage(c.env.R2),
       tokenSigner: new PdfDownloadTokenSignerImpl({ secret: c.env.JWT_SECRET, apiPublicBaseUrl: c.env.API_PUBLIC_URL }),

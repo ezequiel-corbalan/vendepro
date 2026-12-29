@@ -22,6 +22,9 @@ function money(n: number | null | undefined): string {
 
 function formatDate(d: string | null | undefined): string | null {
   if (!d) return null
+  // Una fecha sin hora se lee como medianoche UTC: en Argentina mostraba el día anterior.
+  const day = /^(\d{4})-(\d{2})-(\d{2})$/.exec(d)
+  if (day) return `${day[3]}/${day[2]}/${day[1]}`
   try { return new Date(d).toLocaleDateString('es-AR', { day: '2-digit', month: '2-digit', year: 'numeric' }) }
   catch { return d }
 }

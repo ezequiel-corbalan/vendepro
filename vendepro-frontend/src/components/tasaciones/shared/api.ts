@@ -15,15 +15,31 @@ async function throwIfNotOk(r: Response, fallback: string): Promise<void> {
   throw new Error(err?.error ?? `${fallback} (HTTP ${r.status})`)
 }
 
-export async function listTemplates(params?: { active?: boolean; kind?: string }): Promise<any[]> {
+export async function listTemplates(params?: { active?: boolean; kind?: string; operation_type?: 'venta' | 'alquiler' }): Promise<any[]> {
   const qs = new URLSearchParams()
   if (params?.active !== undefined) qs.set('active', params.active ? '1' : '0')
   if (params?.kind) qs.set('kind', params.kind)
+  if (params?.operation_type) qs.set('operation_type', params.operation_type)
   const query = qs.size ? `?${qs}` : ''
   const r = await apiFetch('admin', `/appraisal-templates${query}`)
   await throwIfNotOk(r, 'Error al listar templates')
   return (await r.json()) as any
 }
+
+async function postAi(path: string, body: unknown, fallback: string): Promise<any> {
+  const r = await apiFetch('ai', path, { method: 'POST', body: JSON.stringify(body) })
+  const data = (await r.json().catch(() => ({}))) as any
+  if (!r.ok) throw new Error(data?.error ?? fallback)
+  return data
+}
+
+/** Tres precios dentro del rango de los comparables + justificación. */
+export const suggestAppraisalPricing = (body: unknown) =>
+  postAi('/suggest-appraisal-pricing', body, 'No se pudieron sugerir precios')
+
+/** FODA redactado desde las notas de la visita: una lista por cuadrante. */
+export const draftAppraisalSwot = (body: unknown): Promise<Record<'strengths' | 'weaknesses' | 'opportunities' | 'threats', string[]>> =>
+  postAi('/draft-appraisal-swot', body, 'No se pudo redactar el FODA')
 
 export async function getTemplate(id: string): Promise<any> {
   const r = await apiFetch('admin', `/appraisal-templates/${id}`)

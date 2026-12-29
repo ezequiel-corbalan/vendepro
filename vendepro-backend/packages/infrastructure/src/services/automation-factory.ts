@@ -7,7 +7,7 @@ import {
   type EntityType,
 } from '@vendepro/core'
 import { D1AutomationRepository } from '../repositories/d1-automation-repository'
-import { D1TimeBasedCandidateRepository } from '../repositories/d1-time-based-candidate-repository'
+import { D1AutomationSweepRepository } from '../repositories/d1-automation-sweep-repository'
 import { D1AutomationRunRepository } from '../repositories/d1-automation-run-repository'
 import { D1AutomationJobRepository } from '../repositories/d1-automation-job-repository'
 import { D1LeadRepository } from '../repositories/d1-lead-repository'
@@ -140,6 +140,8 @@ export interface FireAutomationEventInput {
   entityId: string
   stage?: { from?: string | null; to?: string | null }
   depth?: number
+  /** Ver `RunAutomationsForEventInput.occurrence`. */
+  occurrence?: string | null
 }
 
 /**
@@ -172,6 +174,7 @@ export async function fireAutomationEvent(
       context,
       event: { to_stage: input.stage?.to ?? null, from_stage: input.stage?.from ?? null },
       depth: input.depth ?? 0,
+      occurrence: input.occurrence ?? null,
     })
   } catch (err) {
     console.error('[automations] fireAutomationEvent failed (swallowed):', (err as Error)?.message ?? err)
@@ -195,22 +198,32 @@ export async function drainAutomationJobs(
 }
 
 /**
- * Barrido de triggers time-based (SLA sin contactar, lead frío, mandato por
- * vencer). Es lo que hace correr las recetas que "las evalúa el sistema cada
- * 15 minutos": va colgado del cron de 15 minutos de api-crm. Dispara por el mismo
- * camino que cualquier evento — condiciones, rate limit y dedupe incluidos —
- * y drena la cola si encoló algo, así las alertas salen en el mismo tick.
+ * Barrido de los triggers por tiempo + drenaje de lo que encoló.
+ *
+ * Pensado para el cron de api-crm (cada 15 minutos): es el único emisor
+ * posible de 'lead.sin_contacto_24h', 'lead.sin_respuesta_7d' y
+ * 'property.publicacion_vencida' — ningún request los dispara porque el hecho
+ * que los dispara es el paso del tiempo. Sólo tiene sentido en un worker con
+ * todos los executors (api-crm): drenar sin `RESEND_API_KEY` marcaría los
+ * jobs de email como `skipped: not_implemented`.
  */
 export async function sweepTimeBasedAutomations(env: AutomationEnv): Promise<void> {
   try {
-    const sweep = new SweepTimeBasedAutomationsUseCase(
+    const sweeper = new SweepTimeBasedAutomationsUseCase(
       new D1AutomationRepository(env.DB),
-      new D1TimeBasedCandidateRepository(env.DB),
-      createAutomationContextBuilder(env),
-      createAutomationRunner(env),
+      new D1AutomationSweepRepository(env.DB),
+      (event) => fireAutomationEvent(env, {
+        orgId: event.orgId,
+        trigger: event.trigger,
+        entityType: event.entityType,
+        entityId: event.entityId,
+        occurrence: event.occurrence ?? null,
+      }),
     )
-    const result = await sweep.execute()
-    if (result.queued > 0) await drainAutomationJobs(env, { limit: 50 })
+    const result = await sweeper.execute({})
+    // Lo que el barrido encoló sale en el mismo tick; si quedara algo (límite
+    // de la pasada), lo recoge el cron */5 que drena siempre.
+    if (result.dispatched > 0) await drainAutomationJobs(env, { limit: 50 })
   } catch (err) {
     console.error('[automations] sweep failed (swallowed):', (err as Error)?.message ?? err)
   }

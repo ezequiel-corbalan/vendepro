@@ -7,6 +7,7 @@ import {
   ExtractPortalReportFromPdfUseCase,
   GenerateReportConclusionUseCase,
   SuggestAppraisalPricingUseCase,
+  DraftAppraisalSwotUseCase,
   ExtractLeadFromTextUseCase,
   ExtractLeadFromImageUseCase,
   EditBlockWithAIUseCase,
@@ -64,6 +65,7 @@ app.post('/extract-comparable', async (c) => {
     const fields = await useCase.execute({
       imageBase64: body.imageBase64 || body.image || '',
       mimeType: body.mimeType,
+      ...(body.operation === 'alquiler' ? { operation: 'alquiler' as const } : {}),
     })
     return c.json({ fields })
   } catch (e: any) {
@@ -81,7 +83,14 @@ app.post('/extract-comparable-url', async (c) => {
   try {
     const ai = new GeminiAIService(c.env.GEMINI_API_KEY)
     const useCase = new ExtractComparableFromUrlUseCase(new HttpListingPageFetcher(), ai)
-    const fields = await useCase.execute({ url: body.url ?? '' })
+    const fields = await useCase.execute({
+      url: body.url ?? '',
+      ...(body.operation === 'alquiler' ? { operation: 'alquiler' as const } : {}),
+      // La extensión de Chrome manda el aviso ya abierto en el navegador del usuario.
+      ...(typeof body.pageText === 'string'
+        ? { page: { text: body.pageText, imageUrl: typeof body.pageImageUrl === 'string' ? body.pageImageUrl : null } }
+        : {}),
+    })
     return c.json({ fields })
   } catch (e: any) {
     if (typeof e?.statusCode === 'number') return c.json({ error: e.message }, e.statusCode)
@@ -142,6 +151,18 @@ app.post('/suggest-appraisal-pricing', async (c) => {
       swot: body.swot,
     })
     return c.json(result)
+  } catch (e: any) {
+    if (typeof e?.statusCode === 'number') return c.json({ error: e.message }, e.statusCode)
+    throw e
+  }
+})
+
+// Redacta el FODA de una tasación desde las notas de la visita.
+app.post('/draft-appraisal-swot', async (c) => {
+  const body = (await c.req.json()) as any
+  try {
+    const useCase = new DraftAppraisalSwotUseCase(new GeminiAIService(c.env.GEMINI_API_KEY))
+    return c.json(await useCase.execute({ operation: body.operation, notes: body.notes, property: body.property }))
   } catch (e: any) {
     if (typeof e?.statusCode === 'number') return c.json({ error: e.message }, e.statusCode)
     throw e

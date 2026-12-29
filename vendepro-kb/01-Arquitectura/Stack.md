@@ -23,7 +23,7 @@ Monorepo Turborepo con 10 packages (2 librerías + 8 workers).
 
 | Capa | Tecnología |
 |---|---|
-| Framework | **Next.js 15** (App Router) |
+| Framework | **Next.js 16** (App Router) |
 | React | 18.3 |
 | Lenguaje | TypeScript |
 | Estilos | **TailwindCSS 4** + Poppins via Google Fonts |

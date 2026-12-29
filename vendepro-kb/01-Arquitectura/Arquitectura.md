@@ -8,7 +8,7 @@ VendéPro es un sistema **multi-tenant** con arquitectura **hexagonal** (Ports &
 Browser / Mobile
       │
       ▼
-vendepro-frontend (Next.js 15 / Cloudflare Pages)
+vendepro-frontend (Next.js 16 / Cloudflare Pages)
       │  fetch con JWT Bearer
       ├── auth.api.vendepro.com.ar         [[API-auth]]
       ├── crm.api.vendepro.com.ar          [[API-crm]]

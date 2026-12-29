@@ -1,6 +1,7 @@
 import type { AppraisalRepository, NewAppraisalComparable } from '../../ports/repositories/appraisal-repository'
 import type { AppraisalComparableKind } from '../../../domain/entities/appraisal'
 import type { IdGenerator } from '../../ports/id-generator'
+import { isCurrency, type AppraisalCurrency } from '../../../domain/value-objects/appraisal-rental-data'
 
 export interface AddAppraisalComparableInput {
   appraisal_id: string
@@ -18,6 +19,14 @@ export interface AddAppraisalComparableInput {
   closed_at?: string | null
   source_sold_property_id?: string | null
   sort_order?: number
+  currency?: AppraisalCurrency
+  expenses?: number | null
+  rooms?: number | null
+  bathrooms?: number | null
+  parking?: number | null
+  details?: string | null
+  image_url?: string | null
+  checked_at?: string | null
 }
 
 const VALID_KINDS: AppraisalComparableKind[] = ['publicacion', 'venta']
@@ -54,6 +63,15 @@ export class AddAppraisalComparableUseCase {
       closed_at: isVenta ? (input.closed_at ?? null) : null,
       source_sold_property_id: isVenta ? (input.source_sold_property_id ?? null) : null,
       sort_order: input.sort_order ?? 0,
+      // Sin moneda explícita queda en USD: es lo que asumía el módulo antes.
+      currency: isCurrency(input.currency) ? input.currency : 'USD',
+      expenses: input.expenses ?? null,
+      rooms: input.rooms ?? null,
+      bathrooms: input.bathrooms ?? null,
+      parking: input.parking ?? null,
+      details: input.details ?? null,
+      image_url: input.image_url ?? null,
+      checked_at: input.checked_at ?? null,
     }
     await this.repo.addComparable(comparable)
     return { id }

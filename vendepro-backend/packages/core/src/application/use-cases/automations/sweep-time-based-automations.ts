@@ -1,126 +1,165 @@
-import type { AutomationRepository } from '../../ports/repositories/automation-repository'
-import type { TimeBasedCandidateRepository } from '../../ports/repositories/time-based-candidate-repository'
-import type { BuildAutomationContextUseCase } from './build-automation-context'
-import type { RunAutomationsForEventUseCase } from './run-automations-for-event'
+import type {
+  AutomationRepository,
+  AutomationSweepRepository,
+} from '../../ports/repositories/automation-repository'
+import type { Automation } from '../../../domain/entities/automation'
 import type { EntityType } from '../../../domain/value-objects/automation-catalog'
 
-/** Tope de entidades por automatización por barrido. El resto entra en los
- *  ticks siguientes — el filtro por runs ya hechos garantiza que avanza. */
-export const SWEEP_LIMIT_PER_AUTOMATION = 50
+/**
+ * Candidatos por automatización por pasada. Acota el burst de la primera
+ * corrida (una org que activa "lead frío" con 300 leads viejos no dispara 300
+ * notificaciones en un tick); el resto entra en los ticks siguientes porque el
+ * filtro anti-re-disparo va sacando a los ya procesados.
+ */
+export const SWEEP_CANDIDATES_LIMIT = 50
 
-export interface SweepTimeBasedAutomationsOutput {
-  /** Automatizaciones time-based activas encontradas. */
-  automations: number
-  /** Entidades evaluadas (candidatas que cumplían la condición). */
-  entities: number
-  /** Runs que quedaron encolados. */
-  queued: number
+export interface SweepEvent {
+  orgId: string
+  trigger: string
+  entityType: EntityType
+  entityId: string
+  /** Repetición del hecho, para el dedupe_key (ej. fecha de vencimiento). */
+  occurrence?: string
 }
 
 /**
- * El barrido que hace correr los triggers time-based. El resto del motor es
- * por eventos (algo pasa → se dispara); "lleva 24h sin contactar" no tiene
- * evento — alguien tiene que mirar el reloj. Ese alguien es este use case,
- * colgado del cron de 15 minutos de api-crm.
+ * El barrido no ejecuta acciones ni conoce el motor: despacha eventos como si
+ * la entidad los hubiera emitido. Infraestructura lo wirea a
+ * `fireAutomationEvent`, que arma el contexto y encola con dedupe.
+ */
+export type SweepEventDispatcher = (event: SweepEvent) => Promise<unknown>
+
+export interface SweepTimeBasedAutomationsInput {
+  now?: Date
+  limitPerAutomation?: number
+}
+
+export interface SweepTimeBasedAutomationsOutput {
+  /** Automatizaciones time-based activas evaluadas (todas las orgs). */
+  automations: number
+  /** Eventos despachados (candidatos encontrados). */
+  dispatched: number
+}
+
+/**
+ * Barrido del cron para los triggers por tiempo ('lead.sin_contacto_24h',
+ * 'lead.sin_respuesta_7d', 'property.publicacion_vencida'): son los únicos del
+ * catálogo que ningún request puede emitir, porque el hecho que los dispara es
+ * el paso del tiempo.
  *
- * Por cada automatización activa con trigger time-based busca las entidades
- * que hoy cumplen la condición y las dispara por el mismo camino que
- * cualquier evento (`RunAutomationsForEventUseCase`), así valen las mismas
- * reglas: condiciones, rate limit por org y dedupe — las recetas de sistema
- * usan scope 'once', o sea que cada lead dispara la alerta una sola vez.
+ * Por cada automatización activa busca las entidades que cruzaron su umbral y
+ * despacha un evento por cada una. La deduplicación es doble: el filtro SQL
+ * `notRunSince` evita re-evaluar candidatos ya procesados, y el `claim()` del
+ * motor (índice único sobre dedupe_key) es la garantía final contra carreras.
  *
- * Una automatización que falla no frena a las demás (multi-org: una org con
- * datos rotos no puede apagarle las alertas al resto).
+ * Una automatización mal configurada no puede frenar a las demás: cada una se
+ * aísla y el error queda logueado.
  */
 export class SweepTimeBasedAutomationsUseCase {
   constructor(
     private readonly automations: AutomationRepository,
-    private readonly candidates: TimeBasedCandidateRepository,
-    private readonly contextBuilder: BuildAutomationContextUseCase,
-    private readonly runner: RunAutomationsForEventUseCase,
+    private readonly candidates: AutomationSweepRepository,
+    private readonly dispatch: SweepEventDispatcher,
   ) {}
 
-  async execute(opts: { now?: Date; limitPerAutomation?: number } = {}): Promise<SweepTimeBasedAutomationsOutput> {
-    const now = opts.now ?? new Date()
-    const limit = opts.limitPerAutomation ?? SWEEP_LIMIT_PER_AUTOMATION
+  async execute(input: SweepTimeBasedAutomationsInput = {}): Promise<SweepTimeBasedAutomationsOutput> {
+    const now = input.now ?? new Date()
+    const limit = input.limitPerAutomation ?? SWEEP_CANDIDATES_LIMIT
 
     const active = await this.automations.findActiveTimeBased()
-    const out: SweepTimeBasedAutomationsOutput = { automations: active.length, entities: 0, queued: 0 }
+    let dispatched = 0
 
     for (const { automation } of active) {
+      if (!automation.org_id) continue // las recetas de sistema no corren solas
       try {
-        // Pre-filtro alineado con el dedupe del motor: 'once' no repite nunca;
-        // 'daily' repite a partir del día UTC siguiente. 'always' no dedupea en
-        // el claim, pero el barrido corre 96 veces por día — sin este corte un
-        // 'always' dispararía en cada tick, así que se lo limita a 1/día.
-        const notRunSince = automation.dedupe_scope === 'once' ? null : startOfUtcDay(now)
-        const found = await this.findCandidates(automation.org_id, automation.id, notRunSince, automation.trigger_type, automation.trigger_config, now, limit)
-        if (!found) continue
-
-        for (const entityId of found.ids) {
-          out.entities++
-          const context = await this.contextBuilder.execute({
-            orgId: automation.org_id,
-            entityType: found.entityType,
-            entityId,
-            now,
-          })
-          const result = await this.runner.execute({
+        const found = await this.findCandidates(automation, now, limit)
+        for (const { id: entityId, occurrence } of found) {
+          await this.dispatch({
             orgId: automation.org_id,
             trigger: automation.trigger_type,
-            entityType: found.entityType,
+            entityType: automation.entity_type,
             entityId,
-            context,
-            now,
+            ...(occurrence ? { occurrence } : {}),
           })
-          out.queued += result.queued
+          dispatched += 1
         }
-      } catch {
-        // Swallowed a propósito: el próximo tick reintenta y las demás
-        // automatizaciones del barrido siguen corriendo.
+      } catch (err) {
+        console.error(
+          `[automations] sweep de "${automation.name}" (${automation.id}) falló (aislado):`,
+          (err as Error)?.message ?? err,
+        )
       }
     }
 
-    return out
+    return { automations: active.length, dispatched }
   }
 
   private async findCandidates(
-    orgId: string,
-    automationId: string,
-    notRunSince: string | null,
-    trigger: string,
-    config: Record<string, unknown>,
+    automation: Automation,
     now: Date,
     limit: number,
-  ): Promise<{ entityType: EntityType; ids: string[] } | null> {
-    switch (trigger) {
+  ): Promise<Array<{ id: string; occurrence?: string }>> {
+    const base = {
+      orgId: automation.org_id!,
+      automationId: automation.id,
+      notRunSince: notRunSinceFor(automation, now),
+      limit,
+    }
+
+    switch (automation.trigger_type) {
       case 'lead.sin_contacto_24h': {
-        const hours = positiveNumber(config?.horas, 24)
-        const ids = await this.candidates.findLeadsWithoutContact(orgId, automationId, notRunSince, hours, now, limit)
-        return { entityType: 'lead', ids }
+        const horas = automation.thresholdOr('horas', 24)
+        return asCandidates(await this.candidates.leadsSinContacto({
+          ...base,
+          createdBefore: sqliteUtc(new Date(now.getTime() - horas * 3_600_000)),
+        }))
       }
       case 'lead.sin_respuesta_7d': {
-        const days = positiveNumber(config?.dias, 7)
-        const ids = await this.candidates.findLeadsWithoutActivity(orgId, automationId, notRunSince, days, now, limit)
-        return { entityType: 'lead', ids }
+        const dias = automation.thresholdOr('dias', 7)
+        return asCandidates(await this.candidates.leadsSinRespuesta({
+          ...base,
+          inactiveSince: sqliteUtc(new Date(now.getTime() - dias * 86_400_000)),
+        }))
       }
       case 'property.publicacion_vencida': {
-        const daysAhead = positiveNumber(config?.dias_antes, 7)
-        const ids = await this.candidates.findPropertiesWithExpiringAuthorization(orgId, automationId, notRunSince, daysAhead, now, limit)
-        return { entityType: 'property', ids }
+        return this.candidates.propiedadesPorVencer({
+          ...base,
+          hoy: ymd(now),
+          diasAntes: automation.thresholdOr('dias_antes', 7),
+        })
       }
       default:
-        return null
+        // findActiveTimeBased no debería devolver otros triggers; si el
+        // catálogo suma uno, se agrega su query acá.
+        return []
     }
   }
 }
 
-function positiveNumber(value: unknown, fallback: number): number {
-  const n = Number(value)
-  return Number.isFinite(n) && n > 0 ? n : fallback
+function asCandidates(ids: string[]): Array<{ id: string }> {
+  return ids.map((id) => ({ id }))
 }
 
-/** Inicio del día UTC — el mismo bucket que usa AutomationRun.dedupeKey. */
-function startOfUtcDay(now: Date): string {
-  return `${now.toISOString().slice(0, 10)}T00:00:00.000Z`
+/**
+ * Piso del filtro anti-re-disparo, alineado con el dedupe_key del motor:
+ * 'once' excluye si corrió alguna vez; 'daily' si corrió hoy (día UTC, igual
+ * que la clave). 'always' no tiene clave, así que este piso diario es la única
+ * guarda — sin él, un tick cada 15 minutos son 96 disparos por día.
+ */
+function notRunSinceFor(automation: Automation, now: Date): string | null {
+  return automation.dedupe_scope === 'once' ? null : ymd(now)
+}
+
+/** 'YYYY-MM-DD' en UTC — mismo día que usa AutomationRun.dedupeKey. */
+function ymd(d: Date): string {
+  return d.toISOString().slice(0, 10)
+}
+
+/**
+ * 'YYYY-MM-DD HH:MM:SS' UTC, el formato de datetime('now') de SQLite. Las
+ * queries igual normalizan ambos lados con datetime() porque en la base
+ * conviven filas con este formato y filas ISO con 'T'/'Z'.
+ */
+function sqliteUtc(d: Date): string {
+  return d.toISOString().slice(0, 19).replace('T', ' ')
 }
